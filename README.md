@@ -1,60 +1,119 @@
-# anytap
+<div align="center">
+  <h1>anytap</h1>
+  <p><strong>Tell your coding agent what to check on any phone. Get a PASS/FAIL and screenshots you can review.</strong></p>
 
-Let your AI agent test an app on **any phone**: say what to check, get PASS/FAIL and screenshots.
+  <p>
+    <img alt="macOS on Apple silicon" src="https://img.shields.io/badge/macOS-Apple_silicon-111111?style=flat-square&logo=apple">
+    <img alt="iOS 27 or later" src="https://img.shields.io/badge/iOS-27%2B-147EFB?style=flat-square&logo=ios&logoColor=white">
+    <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
+    <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-engine-B7410E?style=flat-square&logo=rust&logoColor=white">
+    <a href="#license-and-credits"><img alt="License and credits" src="https://img.shields.io/badge/license-see%20credits-6E7781?style=flat-square"></a>
+  </p>
 
-| Test on | Needs |
+  <p>
+    <a href=".claude-plugin/plugin.json"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude_Code-plugin-D97757?style=flat-square&logo=anthropic&logoColor=white"></a>
+    <a href="plugin.json"><img alt="Codex plugin" src="https://img.shields.io/badge/Codex-plugin-111111?style=flat-square&logo=openai&logoColor=white"></a>
+    <a href="gemini-extension.json"><img alt="Gemini CLI extension" src="https://img.shields.io/badge/Gemini_CLI-extension-8E75B2?style=flat-square&logo=googlegemini&logoColor=white"></a>
+    <a href=".antigravity-plugin/plugin.json"><img alt="Antigravity plugin" src="https://img.shields.io/badge/Antigravity-plugin-4285F4?style=flat-square&logo=google&logoColor=white"></a>
+  </p>
+</div>
+
+## Why anytap?
+
+- **No Xcode for phones.** A cabled iPhone or Android phone is enough: nothing to sign, no test app to install.
+- **One flow, every phone.** The same steps run on iPhone and Android, on several phones at once.
+- **Evidence you can review.** Screenshots, app logs, and a captioned sheet for your pull request.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/readme/iphone.jpg" width="240" alt="General settings on an iPhone after a passing run"></td>
+    <td align="center" width="50%"><img src="assets/readme/android.jpg" width="240" alt="Settings on an Android emulator after a passing run"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>iPhone</strong><br><code>PASS</code> Settings → General in 6.4s</td>
+    <td align="center"><strong>Android emulator</strong><br><code>PASS</code> Settings in 3.1s</td>
+  </tr>
+</table>
+
+## Quick start
+
+### 1. Install the plugin
+
+The program is inside the plugin; there is nothing else to install.
+
+| Agent | Install |
 |---|---|
-| Android phone or emulator (Android 10+) | `adb` |
-| iPhone (iOS 27+, USB) | nothing: no Xcode, no signing, no app installed on it |
-| iOS Simulator, iPhone Duo, CarPlay, older iPhones | Xcode and Python 3, because Apple ships those with Xcode |
+| **Claude Code** | `claude plugin marketplace add DungVC-Dev/anytap`<br>`claude plugin install anytap@anytap` |
+| **Codex** | `codex plugin marketplace add DungVC-Dev/anytap`<br>`codex plugin add anytap@anytap` |
+| **Antigravity, Gemini CLI, Cursor** | `git clone https://github.com/DungVC-Dev/anytap`<br>`anytap/bin/anytap setup` (keep the folder) |
 
-Apple silicon Macs.
+Then start a new session. `setup` adds the skills to Claude Code and Codex too: use one way per agent.
 
-## Install
+### 2. Connect a phone
 
-As a plugin (the program is inside it):
+| Phone | Once |
+|---|---|
+| **Android** | `brew install --cask android-platform-tools`; turn on **Developer options → USB debugging**; allow the Mac |
+| **iPhone** | Plug it in, trust the Mac, turn on **Settings → Privacy & Security → Developer Mode** |
 
-```bash
-# Claude Code
-claude plugin marketplace add DungVC-Dev/anytap && claude plugin install anytap@anytap
-# Codex
-codex plugin marketplace add DungVC-Dev/anytap && codex plugin add anytap@anytap
-```
+> [!NOTE]
+> The first iPhone run may download Apple's developer disk image (over 100 MB) from the
+> [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) mirror. The iPhone accepts it only
+> with Apple's signature.
 
-Antigravity, Gemini CLI, Cursor, or all of them at once: clone this repository and run `bin/anytap setup`. Use
-one way per agent.
-Then start a new session.
-
-- **Android:** `brew install --cask android-platform-tools`, turn on Developer options › USB debugging, accept the Mac.
-- **iPhone:** plug it in, trust the Mac, turn on Settings › Privacy & Security › Developer Mode.
-
-The first iPhone run may download Apple's developer disk image (over 100 MB, from the
-[doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) mirror; the iPhone accepts it only
-with Apple's signature).
-
-## Use
-
-Ask your agent:
+### 3. Ask for a check
 
 > Open Settings on my Android phone, go to Connections and take a screenshot.
 
 > Run the login flow on every phone that is plugged in.
 
-It answers:
+The agent writes the flow, runs it, and answers with one line per phone:
 
 ```text
 PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/login/
 ```
 
-Or by hand:
+## Supported targets
 
-```bash
-anytap flow.json --device all
-anytap do '[{"type":"launch"},{"type":"tap_label","label":"General"}]' --app com.apple.Preferences
+| Target | Needs | Screenshots | Recording |
+|---|---|:---:|:---:|
+| Android 10+ phone or emulator | `adb` | Yes | No |
+| iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
+| iPhone before iOS 27 | Xcode, Python 3 | Yes | Yes |
+| iOS Simulator, iPhone Duo | Xcode, Python 3 | Yes | Yes |
+| CarPlay Simulator | Xcode, Python 3 | Yes | No |
+| CarPlay with a USB iPhone | Xcode, Python 3 | Yes | Yes |
+
+Apple ships the Simulator and CarPlay tools with Xcode, so those targets need it.
+
+## How a run works
+
+```mermaid
+flowchart LR
+    A[AI agent] --> T[anytap]
+    T -->|USB| IP[iPhone, iOS 27+]
+    T -->|adb| AN[Android phone or emulator]
+    T -->|Xcode| X[Simulator, CarPlay, older iPhones]
+    IP --> R[PASS/FAIL + screenshots]
+    AN --> R
+    X --> R
 ```
 
+Flows are JSON. Runs are kept in `build/anytap/` beside the flow for 3 days.
+
+## What it can do
+
+| | Android | iPhone | Simulator, CarPlay |
+|---|:---:|:---:|:---:|
+| Tap, type, swipe, scroll, check, screenshot | Yes | Yes | Yes |
+| Typing beyond a US keyboard (Vietnamese…) | Yes | Not yet | Yes |
+| Several phones at once | Yes | Yes | No |
+| Captioned evidence sheet for a pull request | Yes | Yes | Yes |
+| App log, Amplitude events | Yes | Yes | Yes |
+| Pinch, dark mode | No | With `anytap runner` | Yes |
+
 <details>
-<summary>A flow for both iPhone and Android</summary>
+<summary><strong>A flow for both iPhone and Android</strong></summary>
 
 ```json
 {
@@ -62,56 +121,78 @@ anytap do '[{"type":"launch"},{"type":"tap_label","label":"General"}]' --app com
   "name": "about",
   "app": {"ios": "com.apple.Preferences", "android": "com.android.settings"},
   "actions": [
+    {"type": "launch"},
     {"type": "tap_label", "label": "General", "on": "ios"},
-    {"type": "scroll_to", "label": "About phone", "on": "android"},
+    {"type": "scroll_to", "label_contains": "About", "on": "android"},
     {"type": "tap_first", "label_contains": "About"},
     {"type": "screenshot", "name": "about"}
   ]
 }
 ```
+
+Run by hand: `anytap flow.json --device all`.
 </details>
 
-## Features
+<details>
+<summary><strong>Commands</strong></summary>
 
-| | Android | iPhone | Simulator, CarPlay (Xcode) |
-|---|:---:|:---:|:---:|
-| Tap, type, swipe, scroll, assert, screenshot | ✓ | ✓ | ✓ |
-| Typing beyond a US keyboard (Vietnamese…) | ✓ | not yet | ✓ |
-| Several phones at once | ✓ | ✓ | |
-| PR evidence: captioned sheet on the Desktop | ✓ | ✓ | ✓ |
-| App log (`--log`), Amplitude events | ✓ | ✓ | ✓ |
-| Video, pinch, dark mode | | `anytap runner` (Xcode) | ✓ |
-
-| Command | |
+| Command | Purpose |
 |---|---|
 | `anytap <flow.json>`, `anytap do` | Run a flow, or a few steps |
 | `anytap devices`, `check`, `stop`, `lock` | Phones |
 | `anytap simulator`, `carplay`, `runner` | The Xcode engines |
 | `anytap review`, `report`, `map`, `clean` | Their videos, results, screen maps and caches |
 | `anytap evidence` | Redraw an evidence sheet |
-| `anytap amplitude` | Compare what the app tracks with its plan |
+| `anytap amplitude` | Compare what the app tracks with its tracking plan |
 
-Runs are in `build/anytap/` beside the flow and go after 3 days.
+The full action list is in the [skill](skills/anytap/SKILL.md).
+</details>
 
-## Updates
+## FAQ
+
+<details>
+<summary><strong>Do I have to write the JSON flow?</strong></summary>
+
+No. Describe the check; the agent writes and runs it.
+</details>
+
+<details>
+<summary><strong>Does anything stay on my phone?</strong></summary>
+
+No app is installed on the iPhone or Android phone. Only `anytap runner`, for older iPhones and video, installs a
+test app.
+</details>
+
+<details>
+<summary><strong>How do I update?</strong></summary>
 
 ```bash
 claude plugin marketplace update anytap && claude plugin update anytap@anytap
-codex plugin marketplace upgrade anytap
+codex plugin marketplace upgrade anytap && codex plugin add anytap@anytap
 ```
 
-## Remove
+For a clone: `git pull`, then `bin/anytap setup`.
+</details>
+
+<details>
+<summary><strong>How do I remove it?</strong></summary>
 
 ```bash
 claude plugin uninstall anytap@anytap && claude plugin marketplace remove anytap
 codex plugin remove anytap@anytap && codex plugin marketplace remove anytap
-bin/anytap setup --uninstall   # what `bin/anytap setup` added
+bin/anytap setup --uninstall   # only if you ran setup
 rm -rf ~/Library/Caches/anytap ~/.local/share/anytap
 ```
+</details>
 
-## Credits
+## License and credits
 
-[iphone-control](https://github.com/Derrors/iphone-control) (MIT, `vendor/LICENSE-iphone-control`): the iPhone
-engine is built on it. [AXe](https://github.com/cameroncooke/AXe) (MIT) and
-[baguette](https://github.com/tddworks/baguette) (Apache-2.0) drive the Simulator and CarPlay. The Rust libraries'
-notices are in `bin/THIRD-PARTY.txt`.
+This repository does not currently declare a project-wide license. What it is built on keeps its own:
+
+- [iphone-control](https://github.com/Derrors/iphone-control): the iPhone engine. MIT; see
+  [`vendor/LICENSE-iphone-control`](vendor/LICENSE-iphone-control).
+- [AXe](https://github.com/cameroncooke/AXe) by Cameron Cooke: the Simulator. MIT; see
+  [`engines/vendor/AXe-LICENSE`](engines/vendor/AXe-LICENSE).
+- [baguette](https://github.com/tddworks/baguette) by TDDWorks: CarPlay. Apache-2.0; see
+  [`engines/vendor/baguette-LICENSE`](engines/vendor/baguette-LICENSE).
+- The Rust libraries: [`bin/THIRD-PARTY.txt`](bin/THIRD-PARTY.txt).
