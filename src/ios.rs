@@ -66,6 +66,36 @@ impl Iphone {
         Ok(phone)
     }
 
+    /// The image is kept on this Mac: an iPhone loses it when it restarts.
+    async fn mount_image(&mut self) -> std::result::Result<(), DeviceError> {
+        use ictl_device::ddi::{DEFAULT_BASE_URL, FILES, cache_complete, ensure_cache};
+        let kept = crate::cli::home().join(".local/share/anytap/ddi");
+        if cache_complete(&kept, &FILES) && self.tunnel().await.is_ok() {
+            let tunnel = self.tunnel.as_mut().expect("just opened");
+            if tunnel.mount_ddi(&kept).await.is_ok() {
+                return Ok(());
+            }
+            // A newer iOS may want a newer image.
+            self.close().await;
+        }
+        println!("DOWNLOADING the developer disk image");
+        // A folder of its own until it is complete: another iPhone's helper may be downloading too.
+        let new = kept.with_extension(std::process::id().to_string());
+        let mounted = match ensure_cache(&new, DEFAULT_BASE_URL, &FILES).await {
+            Ok(path) => match self.tunnel().await {
+                Ok(tunnel) => tunnel.mount_ddi(&path).await.map(|_| ()),
+                Err(e) => Err(DeviceError::Download(e)),
+            },
+            Err(e) => Err(e),
+        };
+        if mounted.is_ok() {
+            let _ = std::fs::remove_dir_all(&kept);
+            let _ = std::fs::rename(&new, &kept);
+        }
+        let _ = std::fs::remove_dir_all(&new);
+        mounted
+    }
+
     /// Mounts the developer disk image, which Xcode mounts on a Mac that has it. The image is Apple's, signed for
     /// this iPhone by Apple's server, which the iPhone checks; its copy comes from the mirror pymobiledevice3 uses.
     async fn mount(&mut self) -> Result<()> {
@@ -77,19 +107,7 @@ impl Iphone {
         }
         let failed = |e: DeviceError| format!("the developer disk image could not be mounted: {}", explain(&e));
         if self.tunnel().await?.ddi_mounted().await.map_err(failed)?.is_none() {
-            println!("DOWNLOADING the developer disk image");
-            let dir = std::env::temp_dir().join(format!("anytap-ddi-{}", std::process::id()));
-            let mounted = match ictl_device::ddi::ensure_cache(
-                &dir,
-                ictl_device::ddi::DEFAULT_BASE_URL,
-                &ictl_device::ddi::FILES,
-            )
-            .await
-            {
-                Ok(path) => self.tunnel().await?.mount_ddi(&path).await.map(|_| ()),
-                Err(e) => Err(e),
-            };
-            let _ = std::fs::remove_dir_all(&dir);
+            let mounted = self.mount_image().await;
             if let Err(e) = mounted {
                 self.close().await;
                 return Err(failed(e));

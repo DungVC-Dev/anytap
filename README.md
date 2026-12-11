@@ -58,9 +58,9 @@ Then start a new session. `setup` adds the skills to Claude Code and Codex too: 
 | **iPhone** | Plug it in, trust the Mac, turn on **Settings → Privacy & Security → Developer Mode** |
 
 > [!NOTE]
-> The first iPhone run may download Apple's developer disk image (over 100 MB) from the
-> [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) mirror. The iPhone accepts it only
-> with Apple's signature.
+> Without Xcode, the first iPhone run downloads Apple's developer disk image (about 18 MB) from the
+> [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) mirror, and keeps it in
+> `~/.local/share/anytap/ddi`. The iPhone accepts it only with Apple's signature.
 
 ### 3. Ask for a check
 
