@@ -33,7 +33,7 @@ fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-fn failed(path: &Path, e: impl std::fmt::Display) -> String {
+pub(crate) fn failed(path: &Path, e: impl std::fmt::Display) -> String {
     format!("{}: {e}", path.display())
 }
 
@@ -232,7 +232,7 @@ pub fn tidy(artifacts: &Path, shots: &[PathBuf]) {
 
 // MARK: - Sheet
 
-fn open(path: &Path) -> Result<RgbImage> {
+pub(crate) fn open(path: &Path) -> Result<RgbImage> {
     Ok(image::open(path).map_err(|e| failed(path, e))?.to_rgb8())
 }
 
@@ -241,7 +241,7 @@ fn narrowed(picture: &RgbImage, width: u32) -> RgbImage {
     imageops::resize(picture, width, height, imageops::FilterType::Lanczos3)
 }
 
-fn save(picture: &RgbImage, path: &Path) -> Result<()> {
+pub(crate) fn save(picture: &RgbImage, path: &Path) -> Result<()> {
     let mut bytes = Vec::new();
     let written = if path.extension().is_some_and(|e| e == "png") {
         picture.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
@@ -256,10 +256,10 @@ fn save(picture: &RgbImage, path: &Path) -> Result<()> {
     std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, path)).map_err(|e| failed(path, e))
 }
 
-struct Pen(FontVec);
+pub(crate) struct Pen(FontVec);
 
 impl Pen {
-    fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         let font = FONTS.iter().find_map(|f| FontVec::try_from_vec(std::fs::read(f).ok()?).ok());
         font.map(Pen).ok_or("no font to write the captions with".into())
     }
@@ -296,7 +296,7 @@ impl Pen {
         lines
     }
 
-    fn write(&self, on: &mut RgbImage, (x, y): (u32, u32), text: &str, size: f32, ink: u8) {
+    pub(crate) fn write(&self, on: &mut RgbImage, (x, y): (u32, u32), text: &str, size: f32, ink: u8) {
         let scale = self.scale(size);
         let font = self.0.as_scaled(scale);
         let (mut at, base) = (x as f32, y as f32 + font.ascent());
