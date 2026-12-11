@@ -78,7 +78,7 @@ impl Arguments {
     }
 }
 
-fn expanded(path: &str) -> PathBuf {
+pub fn expanded(path: &str) -> PathBuf {
     path.strip_prefix("~/").map_or_else(|| PathBuf::from(path), |rest| home().join(rest))
 }
 
@@ -536,6 +536,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         Some("amplitude") => return crate::amplitude::run(&args[1..]),
         Some("auto") => return crate::auto::run(&args[1..]),
         Some("evidence") => return crate::evidence::run(&args[1..]),
+        Some("runner") => return crate::runner::main(&args[1..]),
         Some(name) if ENGINES.iter().any(|(n, _)| *n == name) => return engine(name, &args[1..]),
         Some("update") => return crate::update::run(&args[1..]),
         Some("setup") => return setup(args.iter().any(|a| a == "--uninstall"), args.iter().any(|a| a == "--refresh")),
@@ -725,10 +726,9 @@ pub fn package() -> Result<PathBuf> {
 }
 
 /// The commands that run engines/scripts.
-const ENGINES: [(&str, &str); 8] = [
+const ENGINES: [(&str, &str); 7] = [
     ("simulator", "fast_ui.py"),
     ("carplay", "fast_carplay.py"),
-    ("runner", "fast_device.py"),
     ("review", "fast_ui_review.py"),
     ("report", "fast_ui_report.py"),
     ("map", "fast_ui_map.py"),
@@ -755,7 +755,7 @@ const AGENTS: [(&str, &str, &str); 5] = [
 /// A skill folder with this file is anytap's to replace.
 const MARK: &str = ".anytap";
 
-fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -922,7 +922,7 @@ fn flow(a: &Arguments) -> Result<i32> {
     let mut tail = notes(&report);
     let step = report["step"].as_str().unwrap_or_default().to_owned();
     let run = crate::evidence::Run {
-        spec: &spec, root: &project, task: &name, device: &d.name, before: a.before, passed: pass, step: &step, shots: &shots,
+        spec: &spec, root: &project, task: &name, device: &d.name, before: a.before, passed: pass, step: &step, shots: &shots, video: None,
     };
     // A run keeps its result when it cannot be filed.
     match crate::evidence::file(&run) {

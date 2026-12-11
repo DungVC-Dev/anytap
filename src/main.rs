@@ -13,9 +13,12 @@ mod evidence;
 mod flow;
 mod guard;
 mod ios;
+mod media;
 mod phone;
+mod runner;
 mod screen;
 mod sim;
+mod uimap;
 mod update;
 
 use std::os::unix::fs::PermissionsExt;
