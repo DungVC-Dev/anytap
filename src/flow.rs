@@ -510,7 +510,7 @@ impl Runner {
             }
             None => self.phone.activate(bundle, url).await?,
         };
-        let mut again = self.phone.android() && url.is_none();
+        let mut again = (self.phone.android() || self.phone.simulator()) && url.is_none();
         while self.phone.frontmost().await.ok() != Some(pid as i64) {
             if started.elapsed() >= Duration::from_secs(10) || crate::stopping() {
                 return Err(format!("{bundle} did not come to the front (did it crash, or is the phone locked?)"));
@@ -530,6 +530,11 @@ impl Runner {
             // A busy Android can lose a start that comes right after a stop.
             if again && started.elapsed() > Duration::from_secs(4) {
                 again = false;
+                // A locked Simulator wakes to its Home button.
+                if self.phone.simulator() && self.phone.frontmost().await.is_ok_and(|f| f == 0 || s.springboard) {
+                    self.phone.press(Button::Home).await?;
+                    pause(1.0).await;
+                }
                 self.phone.activate(bundle, None).await?;
             }
             sleep(Duration::from_millis(100)).await;
@@ -750,8 +755,17 @@ impl Runner {
                 } else {
                     self.require_focus(kind).await?;
                 }
+                let before = self.typed();
                 self.touching();
                 self.phone.type_text(wanted).await?;
+                // A screen still opening loses the keys: a field that stays as it was took none of them.
+                if self.phone.android() && before.is_some() && !wanted.is_empty() {
+                    let changed = self.until(1.0, |s| (s.focused_field().map(|f| f.value.clone()) != before).then_some(()));
+                    if changed.await.is_err() {
+                        self.touching();
+                        self.phone.type_text(wanted).await?;
+                    }
+                }
                 pause(post).await;
             }
             "clear_text" => {
@@ -1099,6 +1113,11 @@ impl Runner {
     }
 
     // MARK: - Text
+
+    /// What the field with the keyboard holds, as last read.
+    fn typed(&self) -> Option<String> {
+        self.last.as_ref()?.focused_field().map(|f| f.value.clone())
+    }
 
     async fn require_focus(&mut self, kind: &str) -> Result<()> {
         // A field tapped just now may still be opening.

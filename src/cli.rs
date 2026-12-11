@@ -878,7 +878,7 @@ fn flow(a: &Arguments) -> Result<i32> {
     if let Some(why) = missing(&d).or_else(|| refusal(d.platform, &actions, &setup)) {
         return Err(why);
     }
-    let keys = if d.platform == Platform::Ios { ["ios", "bundle_id"] } else { ["android", "package"] };
+    let keys = if d.platform == Platform::Android { ["android", "package"] } else { ["ios", "bundle_id"] };
     let other = app["bundle_id"].as_str().or(app["package"].as_str());
     let id = keys.iter().find_map(|k| app[*k].as_str()).or(other).ok_or(format!("the flow needs app.{}", keys[0]))?;
     let id = home_id(d.platform, id);

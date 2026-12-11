@@ -12,6 +12,8 @@ use crate::screen::{Frame, Screen};
 
 const AX_WAIT: Duration = Duration::from_secs(5);
 const WAKE_EVERY: Duration = Duration::from_secs(8);
+/// A touch session left alone for long can be dead without a sign.
+const HID_STALE: Duration = Duration::from_secs(120);
 /// axauditd is ended at most once in this long: a phone it does not help is reported, not hammered.
 const AX_RESTART_EVERY: Duration = Duration::from_secs(60);
 
@@ -150,6 +152,11 @@ impl Iphone {
             && t.ax_frontmost_pid(AX_WAIT).await.is_err()
         {
             self.close().await;
+        }
+        if self.woken.is_some_and(|t| t.elapsed() > HID_STALE)
+            && let Some(t) = self.tunnel.as_mut()
+        {
+            t.close_hid().await;
         }
     }
 
