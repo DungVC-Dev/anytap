@@ -509,6 +509,7 @@ impl Runner {
             }
             None => self.phone.activate(bundle, url).await?,
         };
+        let mut again = self.phone.android() && url.is_none();
         while self.phone.frontmost().await.ok() != Some(pid as i64) {
             if started.elapsed() >= Duration::from_secs(10) || crate::stopping() {
                 return Err(format!("{bundle} did not come to the front (did it crash, or is the phone locked?)"));
@@ -524,6 +525,11 @@ impl Runner {
             }
             if s.springboard && s.alert().is_some() && !self.answer_prompt(&s).await? {
                 break;
+            }
+            // A busy Android can lose a start that comes right after a stop.
+            if again && started.elapsed() > Duration::from_secs(4) {
+                again = false;
+                self.phone.activate(bundle, None).await?;
             }
             sleep(Duration::from_millis(100)).await;
         }

@@ -57,11 +57,6 @@ Then start a new session. `setup` adds the skills to Claude Code and Codex too: 
 | **Android** | `brew install --cask android-platform-tools`; turn on **Developer options → USB debugging**; allow the Mac |
 | **iPhone** | Plug it in, trust the Mac, turn on **Settings → Privacy & Security → Developer Mode** |
 
-> [!NOTE]
-> Without Xcode, anytap loads Apple's developer disk image into the iPhone after each restart. A copy from
-> [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) is in [`ddi/`](ddi/); a newer one is
-> downloaded (about 18 MB) only if the iPhone refuses it. The iPhone accepts it only with Apple's signature.
-
 ### 3. Ask for a check
 
 > Open Settings on my Android phone, go to Connections and take a screenshot.

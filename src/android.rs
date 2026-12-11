@@ -44,6 +44,8 @@ pub struct Android {
     log: Option<(std::path::PathBuf, String)>,
     dragged: Option<Instant>,
     woken: Option<Instant>,
+    /// Apps this ended: what another app shows in their tasks outlives them.
+    ended: std::collections::HashSet<String>,
     /// The activity each app starts with.
     entries: HashMap<String, String>,
 }
@@ -55,7 +57,7 @@ fn checked(package: &str) -> Result<&str> {
 
 impl Android {
     pub async fn open(serial: &str) -> Result<Self> {
-        let mut phone = Android { serial: serial.to_owned(), agent: None, scale: 0.0, numbers: HashMap::new(), log: None, dragged: None, woken: None, entries: HashMap::new() };
+        let mut phone = Android { serial: serial.to_owned(), agent: None, scale: 0.0, numbers: HashMap::new(), log: None, dragged: None, woken: None, ended: Default::default(), entries: HashMap::new() };
         // Nothing can be read or touched with the screen off; a lock without a secret goes away.
         adb::run(serial, "input keyevent 224; wm dismiss-keyguard").await?;
         phone.agent().await?;
@@ -194,7 +196,15 @@ impl Android {
         request["op"] = json!("gesture");
         request["from"] = json!(self.pixels(from).await?);
         request["to"] = json!(self.pixels(to).await?);
-        self.ask(request).await.map(|_| ())
+        match self.ask(request.clone()).await {
+            // A busy phone; the finger never landed.
+            Err(e) if e.contains("refused the touch") => {
+                crate::phone::take_failure();
+                sleep(Duration::from_millis(500)).await;
+                self.ask(request).await.map(|_| ())
+            }
+            r => r.map(|_| ()),
+        }
     }
 
     async fn settle(&mut self) {
@@ -341,6 +351,8 @@ impl Android {
         if started.is_err() {
             // An update may have renamed it.
             self.entries.remove(package);
+        } else {
+            self.ended.remove(package);
         }
         started
     }
@@ -349,7 +361,8 @@ impl Android {
         if let Some(url) = url {
             self.start(&format!("-a android.intent.action.VIEW -d {} -p {}", adb::quoted(url), checked(package)?), &[]).await?;
         } else {
-            self.open_entry(package, FROM_HOME, &[]).await?;
+            let how = if self.ended.contains(package) { AFRESH } else { FROM_HOME };
+            self.open_entry(package, how, &[]).await?;
         }
         Ok(self.number(package))
     }
@@ -387,6 +400,7 @@ impl Android {
 
     pub async fn terminate(&mut self, package: &str) -> Result<()> {
         self.shell(&format!("am force-stop {}", checked(package)?)).await?;
+        self.ended.insert(package.to_owned());
         sleep(Duration::from_millis(100)).await;
         Ok(())
     }
