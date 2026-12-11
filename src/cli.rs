@@ -288,8 +288,12 @@ fn running(serial: &str) -> bool {
 
 fn start(d: &Device) -> Result<()> {
     let serial = d.serial.as_str();
-    if alive(serial).is_some() {
-        return Ok(());
+    if let Ok(answer) = ask(serial, &json!({"op": "ping"}), Duration::from_secs(3)) {
+        if answer["version"] == env!("CARGO_PKG_VERSION") {
+            return Ok(());
+        }
+        // One from before an update.
+        stop(serial);
     }
     if running(serial) {
         return Err(format!("{serial} is busy: another run holds it (maybe another agent). Wait for it, or `anytap stop` only if it is yours"));
@@ -546,9 +550,6 @@ fn command(name: &str, a: &Arguments) -> Result<i32> {
         if let Some((step, label)) = guard::risky_step(&actions) {
             return Err(format!("step {step}: '{label}' looks destructive; send it alone or add \"confirm\": true"));
         }
-        if let Some(app) = a.get("app").filter(|_| actions[0].get("app").is_none()) {
-            actions[0]["app"] = json!(app);
-        }
     } else if !a.words.is_empty() {
         return Err(USAGE.into());
     }
@@ -581,6 +582,13 @@ fn command(name: &str, a: &Arguments) -> Result<i32> {
     }
     if let Some(why) = missing(&d).or_else(|| refusal(d.platform, &actions, &Map::new())) {
         return Err(why);
+    }
+    if let Some(app) = a.get("app") {
+        // The other phone's steps are passed over.
+        let own = actions.iter_mut().find(|a| a["on"].as_str().is_none_or(|on| on == d.platform.name()));
+        if let Some(first) = own.filter(|a| a.get("app").is_none()) {
+            first["app"] = json!(app);
+        }
     }
     own_home(d.platform, &mut actions);
     if let Some(apk) = a.get("install") {
@@ -650,17 +658,31 @@ fn fan_out(args: &[String], wanted: &str) -> Result<i32> {
     }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut rest = Vec::new();
+    // Each phone's pictures go to a folder of its own.
+    let mut out = None;
     let mut skip = false;
-    for a in args {
+    for (i, a) in args.iter().enumerate() {
         if skip {
             skip = false;
-        } else if a == "--device" {
+        } else if a == "--device" || a == "--out" {
             skip = true;
+            if a == "--out" {
+                out = args.get(i + 1).cloned();
+            }
+        } else if let Some(dir) = a.strip_prefix("--out=") {
+            out = Some(dir.to_owned());
         } else if !a.starts_with("--device=") {
             rest.push(a.clone());
         }
     }
-    let run = |id: &String| Command::new(&me).args(&rest).args(["--device", id]).spawn();
+    let run = |id: &String| {
+        let mut command = Command::new(&me);
+        command.args(&rest).args(["--device", id]);
+        if let Some(out) = &out {
+            command.arg("--out").arg(Path::new(out).join(file_name(id)));
+        }
+        command.spawn()
+    };
     let started: Vec<_> = ids.iter().map(run).collect();
     let mut worst = 0;
     for child in started {
@@ -887,7 +909,12 @@ fn flow(a: &Arguments) -> Result<i32> {
             report["evidence"] = json!(filed.dir);
             report["evidence_shots"] = json!(filed.shots);
             if pass && a.get("artifacts-root").is_none() {
-                crate::evidence::tidy(&artifacts, &shots);
+                let filed: Vec<PathBuf> = shots
+                    .iter()
+                    .filter(|s| s.file_stem().is_some_and(|n| filed.shots.contains_key(&*n.to_string_lossy())))
+                    .cloned()
+                    .collect();
+                crate::evidence::tidy(&artifacts, &filed);
             }
         }
         Ok(None) => {}

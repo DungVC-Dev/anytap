@@ -72,10 +72,13 @@ impl Iphone {
         let kept = crate::cli::home().join(".local/share/anytap/ddi");
         let bundled = crate::cli::package().map(|p| p.join("ddi")).ok();
         for dir in [Some(kept.clone()), bundled].into_iter().flatten().filter(|d| cache_complete(d, &FILES)) {
-            if let Ok(tunnel) = self.tunnel().await
-                && tunnel.mount_ddi(&dir).await.is_ok()
-            {
-                return Ok(());
+            if let Ok(tunnel) = self.tunnel().await {
+                match tunnel.mount_ddi(&dir).await {
+                    Ok(_) => return Ok(()),
+                    // Another image would not help.
+                    Err(e @ (DeviceError::PasswordProtected | DeviceError::NotConnected)) => return Err(e),
+                    Err(_) => {}
+                }
             }
             // A newer iOS may want a newer image.
             self.close().await;

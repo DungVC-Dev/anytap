@@ -211,7 +211,7 @@ impl Runner {
     pub async fn handle(&mut self, request: &Value) -> (Value, bool) {
         let op = request.get("op").and_then(Value::as_str).unwrap_or_default();
         if op == "ping" {
-            return (json!({"status": "pass", "pong": true, "platform": self.phone.platform()}), false);
+            return (json!({"status": "pass", "pong": true, "platform": self.phone.platform(), "version": env!("CARGO_PKG_VERSION")}), false);
         }
         if op == "stop" {
             return (json!({"status": "pass"}), true);
@@ -227,8 +227,9 @@ impl Runner {
         if let Err(e) = self.phone.start_log(log).await {
             return (json!({"status": "fail", "error": format!("the app's log cannot be read: {e}")}), false);
         }
-        let first = [&request["flow"]["app"]["bundle_id"], &request["action"]["app"], &request["actions"][0]["app"]];
-        let tested = first.into_iter().find_map(Value::as_str).unwrap_or(&self.current).to_owned();
+        let apps = [&request["flow"]["app"]["bundle_id"], &request["action"]["app"]].into_iter();
+        let apps = apps.chain(request["actions"].as_array().into_iter().flatten().map(|a| &a["app"]));
+        let tested = { apps }.find_map(Value::as_str).unwrap_or(&self.current).to_owned();
         let mut stop = false;
         let empty = Action::new();
         let mut response = match op {

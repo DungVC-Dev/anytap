@@ -20,6 +20,9 @@ const ANSWER_WAIT: Duration = Duration::from_secs(12);
 /// A list at its end springs back this long after the finger lifts, and swallows a touch meanwhile; its views
 /// do not tell.
 const SPRING: Duration = Duration::from_millis(700);
+/// A screen turns itself off after 15 s at the least.
+const WAKE_EVERY: Duration = Duration::from_secs(8);
+const WAKE: u64 = 224;
 const HELD: &str = "another UI test (Appium, Maestro, uiautomator, Android Studio) holds this phone: stop it";
 const TYPE_APPLICATION: i64 = 1;
 const TYPE_INPUT_METHOD: i64 = 2;
@@ -40,6 +43,7 @@ pub struct Android {
     /// Where the app's log goes, and the phone's clock when that began.
     log: Option<(std::path::PathBuf, String)>,
     dragged: Option<Instant>,
+    woken: Option<Instant>,
     /// The activity each app starts with.
     entries: HashMap<String, String>,
 }
@@ -51,7 +55,7 @@ fn checked(package: &str) -> Result<&str> {
 
 impl Android {
     pub async fn open(serial: &str) -> Result<Self> {
-        let mut phone = Android { serial: serial.to_owned(), agent: None, scale: 0.0, numbers: HashMap::new(), log: None, dragged: None, entries: HashMap::new() };
+        let mut phone = Android { serial: serial.to_owned(), agent: None, scale: 0.0, numbers: HashMap::new(), log: None, dragged: None, woken: None, entries: HashMap::new() };
         // Nothing can be read or touched with the screen off; a lock without a secret goes away.
         adb::run(serial, "input keyevent 224; wm dismiss-keyguard").await?;
         phone.agent().await?;
@@ -152,7 +156,27 @@ impl Android {
         }
     }
 
+    /// Keeps the screen on; one that was off is turned on, and a lock without a secret opened.
+    async fn wake(&mut self) -> Result<()> {
+        if self.woken.is_some_and(|t| t.elapsed() < WAKE_EVERY) {
+            return Ok(());
+        }
+        let off = !self.shell("dumpsys power | grep -m1 mWakefulness=").await?.contains("Awake");
+        if off {
+            self.shell("input keyevent 224; wm dismiss-keyguard").await?;
+            sleep(Duration::from_millis(500)).await;
+        } else {
+            if self.press_key(WAKE, 0).await.is_err() {
+                // Some phones take no keys; what the caller does next may still work.
+                crate::phone::take_failure();
+            }
+        }
+        self.woken = Some(Instant::now());
+        Ok(())
+    }
+
     pub async fn read(&mut self) -> Result<Screen> {
+        self.wake().await?;
         let dump = self.look(json!({"op": "dump"})).await?;
         self.scale = dump["dpi"].as_f64().unwrap_or(160.0) / 160.0;
         Ok(screen(&dump, self.scale))
@@ -306,17 +330,26 @@ impl Android {
     }
 
     pub async fn launch(&mut self, package: &str, arguments: &[String]) -> Result<u64> {
-        let entry = self.entry(package).await?;
-        self.start(&format!("-S {} -n {}", AFRESH, adb::quoted(&entry)), arguments).await?;
+        self.wake().await?;
+        self.open_entry(package, &format!("-S {AFRESH}"), arguments).await?;
         Ok(self.number(package))
+    }
+
+    async fn open_entry(&mut self, package: &str, how: &str, arguments: &[String]) -> Result<()> {
+        let entry = self.entry(package).await?;
+        let started = self.start(&format!("{how} -n {}", adb::quoted(&entry)), arguments).await;
+        if started.is_err() {
+            // An update may have renamed it.
+            self.entries.remove(package);
+        }
+        started
     }
 
     pub async fn activate(&mut self, package: &str, url: Option<&str>) -> Result<u64> {
         if let Some(url) = url {
             self.start(&format!("-a android.intent.action.VIEW -d {} -p {}", adb::quoted(url), checked(package)?), &[]).await?;
         } else {
-            let entry = self.entry(package).await?;
-            self.start(&format!("{} -n {}", FROM_HOME, adb::quoted(&entry)), &[]).await?;
+            self.open_entry(package, FROM_HOME, &[]).await?;
         }
         Ok(self.number(package))
     }
@@ -375,7 +408,6 @@ const AFRESH: &str = "-a android.intent.action.MAIN -c android.intent.category.L
 /// As the launcher starts an app: its task comes to the front as it was.
 const FROM_HOME: &str = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000";
 
-/// Whether an activity of `package` is in the task in front (`dumpsys activity activities`).
 /// The lines of a `logcat -v threadtime -v uid` that the app with this uid wrote.
 fn lines_of(log: &str, uid: &str) -> String {
     let number: u64 = uid.split(',').next().and_then(|u| u.parse().ok()).unwrap_or(0);
@@ -386,6 +418,7 @@ fn lines_of(log: &str, uid: &str) -> String {
         .collect()
 }
 
+/// Whether an activity of `package` is in the task in front (`dumpsys activity activities`).
 fn in_front_task(state: &str, package: &str) -> bool {
     // "topResumedActivity=ActivityRecord{1a2b u0 com.example/.Main t12}"
     let task = |line: &str| -> Option<String> {

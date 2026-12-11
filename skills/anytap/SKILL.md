@@ -59,6 +59,8 @@ one. The Home Screen is the app `home`.
 
 On an iPhone `type_text` takes only what a US keyboard has.
 
+In a sandbox (Codex), anytap reaches no phone: request to run every `anytap` command outside it, from the first.
+
 **Selectors**: `label`, `label_contains`, `id`, `value`, `element_type`, `enabled`, `label_is_empty`, `frame`.
 Any step: `optional`, `timeout`, `post_delay`, `expect`. `tap_label` means a button unless `element_type` says
 otherwise.

@@ -57,7 +57,10 @@ fn main() {
         return;
     }
     let code = cli::run(&args).unwrap_or_else(|e| {
-        eprintln!("FAIL error={e}");
+        // Codex says so to what it runs.
+        let boxed = std::env::var_os("CODEX_SANDBOX").is_some();
+        let hint = if boxed { " (the sandbox keeps anytap from the phones: ask to run this command outside it)" } else { "" };
+        eprintln!("FAIL error={e}{hint}");
         1
     });
     update::look();
