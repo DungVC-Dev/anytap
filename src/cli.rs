@@ -541,6 +541,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         Some("map") => return crate::uimap::main(&args[1..]),
         Some("clean") => return crate::clean::main(&args[1..]),
         Some("tools") => return crate::tools::main(&args[1..]),
+        Some("runner") => return crate::runner::main(&args[1..]),
         Some(name) if ENGINES.iter().any(|(n, _)| *n == name) => return engine(name, &args[1..]),
         Some("update") => return crate::update::run(&args[1..]),
         Some("setup") => return setup(args.iter().any(|a| a == "--uninstall"), args.iter().any(|a| a == "--refresh")),
@@ -730,10 +731,9 @@ pub fn package() -> Result<PathBuf> {
 }
 
 /// The commands that run engines/scripts.
-const ENGINES: [(&str, &str); 3] = [
+const ENGINES: [(&str, &str); 2] = [
     ("simulator", "fast_ui.py"),
     ("carplay", "fast_carplay.py"),
-    ("runner", "fast_device.py"),
 ];
 
 fn engine(name: &str, args: &[String]) -> Result<i32> {
@@ -922,7 +922,7 @@ fn flow(a: &Arguments) -> Result<i32> {
     let mut tail = notes(&report);
     let step = report["step"].as_str().unwrap_or_default().to_owned();
     let run = crate::evidence::Run {
-        spec: &spec, root: &project, task: &name, device: &d.name, before: a.before, passed: pass, step: &step, shots: &shots,
+        spec: &spec, root: &project, task: &name, device: &d.name, before: a.before, passed: pass, step: &step, shots: &shots, video: None,
     };
     // A run keeps its result when it cannot be filed.
     match crate::evidence::file(&run) {

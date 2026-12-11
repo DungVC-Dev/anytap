@@ -19,6 +19,7 @@ mod options;
 mod phone;
 mod report;
 mod review;
+mod runner;
 mod screen;
 mod sim;
 mod tools;

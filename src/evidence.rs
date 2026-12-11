@@ -116,12 +116,14 @@ pub struct Run<'a> {
     pub step: &'a str,
     /// The screenshots the run saved.
     pub shots: &'a [PathBuf],
+    pub video: Option<&'a Path>,
 }
 
 pub struct Filed {
     pub dir: PathBuf,
     /// Each shot's name and file.
     pub shots: BTreeMap<String, String>,
+    pub clip: Option<PathBuf>,
 }
 
 /// Files a run, if it is evidence.
@@ -150,7 +152,8 @@ pub fn file(run: &Run) -> Result<Option<Filed>> {
         .filter(|(n, _)| wanted.is_empty() || wanted.contains(&n.as_str()))
         .collect();
     shots.sort_by_key(|(n, _)| wanted.iter().position(|w| w == n));
-    if shots.is_empty() {
+    let video = run.video.filter(|v| v.is_file());
+    if shots.is_empty() && video.is_none() {
         return Ok(None);
     }
     let role = if before { "before" } else { "after" };
@@ -176,6 +179,17 @@ pub fn file(run: &Run) -> Result<Option<Filed>> {
         let label = if shots.len() > 1 { format!("{label} · {name}") } else { label.clone() };
         cells.push(json!({"key": format!("{case}/{role}/{name}"), "image": relative, "label": label, "caption": caption.unwrap_or("")}));
     }
+    let mut clip = None;
+    if let Some(video) = video {
+        let suffix = video.extension().map_or("mp4".into(), |e| e.to_string_lossy());
+        let target = f.path.join(format!("{case}{}.{suffix}", if before { "-before" } else { "" }));
+        let partial = target.with_extension("partial");
+        std::fs::copy(video, &partial).and_then(|_| std::fs::rename(&partial, &target)).map_err(|e| failed(&target, e))?;
+        clip = Some(target);
+    }
+    if cells.is_empty() {
+        return Ok(Some(Filed { dir: f.path, shots: stored, clip }));
+    }
     let sheet_name = text(evidence, "sheet");
     let path = source.join(sheet_name.map_or_else(|| "sheet.json".into(), |n| format!("sheet-{}.json", safe(n))));
     let mut sheet = match std::fs::read_to_string(&path) {
@@ -194,7 +208,7 @@ pub fn file(run: &Run) -> Result<Option<Filed>> {
     if drawn {
         build(&path)?;
     }
-    Ok(Some(Filed { dir: f.path, shots: stored }))
+    Ok(Some(Filed { dir: f.path, shots: stored, clip }))
 }
 
 /// A known cell gets only its new image (its text may have been edited); a new one goes beside its case's, before
@@ -228,6 +242,22 @@ pub fn tidy(artifacts: &Path, shots: &[PathBuf]) {
     for shot in shots.iter().filter(|s| s.parent() == Some(artifacts)) {
         let _ = std::fs::remove_file(shot);
     }
+}
+
+/// Leaves of a filed run only its metrics and the app's log; its video goes too.
+pub fn empty_run(artifacts: &Path, video: Option<&Path>) -> Result<()> {
+    for entry in std::fs::read_dir(artifacts).map_err(|e| failed(artifacts, e))?.flatten() {
+        let path = entry.path();
+        if path.ends_with("metrics.json") || path.ends_with("app.log") {
+            continue;
+        }
+        let is_dir = path.is_dir() && !path.is_symlink();
+        if is_dir { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) }.map_err(|e| failed(&path, e))?;
+    }
+    if let Some(video) = video.filter(|v| v.parent() != Some(artifacts)) {
+        let _ = std::fs::remove_file(video);
+    }
+    Ok(())
 }
 
 // MARK: - Sheet
