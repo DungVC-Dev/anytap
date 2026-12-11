@@ -1,0 +1,16 @@
+{
+  "name": "anytap",
+  "version": "0.1.0",
+  "description": "UI tests by AI agents on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay.",
+  "bin": { "anytap": "bin/anytap" },
+  "files": [
+    "bin/", "skills/", "assets/", "engines/scripts/*.py", "!engines/scripts/test_*", "engines/scripts/shims/",
+    "engines/device-runner/", "engines/vendor/", "vendor/LICENSE-iphone-control", ".claude-plugin/", ".agents/",
+    ".antigravity-plugin/", "plugin.json", "gemini-extension.json", "GEMINI.md", "!**/__pycache__/**", "!**/xcuserdata/**"
+  ],
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "author": "DungVC",
+  "keywords": ["ui-test", "android", "ios", "iphone", "simulator", "carplay", "adb", "claude-code", "codex", "gemini-cli", "amplitude"],
+  "scripts": { "prepack": "./build.sh" }
+}

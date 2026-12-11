@@ -1,0 +1,23 @@
+{
+  "axe": {
+    "version": "1.8.0",
+    "url": "https://github.com/cameroncooke/AXe/releases/download/v1.8.0/AXe-macOS-v1.8.0-universal.tar.gz",
+    "sha256": "7b76340b72e90d0f211bc7c4636f15009076eff07acef2f2b632b175debd8834",
+    "license": "MIT",
+    "license_file": "AXe-LICENSE",
+    "notice": "AXe, Copyright (c) Cameron Cooke. Licensed under the MIT License; see LICENSE. Version and source URL are recorded in .anytap-pin.json.",
+    "vendored": true
+  },
+  "baguette": {
+    "version": "0.2.12",
+    "url": "https://github.com/tddworks/baguette/releases/download/v0.2.12/baguette_v0.2.12_macOS_arm64.tar.gz",
+    "sha256": "32c21cc91c1d3b930bb01e9404139608e6d1ae1d274ef83b4f9dc68d99d8eeac",
+    "license": "Apache-2.0",
+    "license_file": "baguette-LICENSE",
+    "notice": "baguette by TDDWorks. Licensed under the Apache License 2.0; see LICENSE. Upstream does not publish a NOTICE file, so this project records provenance here; version and source URL are in .anytap-pin.json.",
+    "vendored": false,
+    "architectures": [
+      "arm64"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+# Amplitude events
+
+Never read the workbook, a log or a whole report: each command prints one line and the rows that are wrong.
+Work in a scratch folder.
+
+1. `anytap amplitude plan <plan.xlsx> --out events.json`
+2. `anytap amplitude code events.json <repo>/<App>/Sources --out static.json` compares the plan with the source, no
+   phone needed: MISSING (not in the code), KEYS (properties differ), UNPLANNED (not in the plan). Often enough.
+3. `anytap amplitude key <built .app> --project <repo>` (iPhone). Exit 2: the build sends to **production**. Stop and
+   tell the user. `KEY unknown`: ask. On Android, ask which project the build sends to.
+4. Run one flow per journey with `--log` (`anytap simulator` and `anytap runner`: `--app-log`).
+5. `anytap amplitude match events.json <run folder> --expect journey.json --out report.md`, where journey.json is
+   `[{"event": "Home Viewed", "params": {"source": "tab"}, "once": true}]`. With `-` instead of events.json it lists
+   what fired.
+
+The app must print its events. The expected line is `[TRACKING][Amplitude] event=<name> params=<…>`, with the
+parameters as JSON, Swift or Kotlin prints them. For any other line:
+`--line 'Track: (?P<event>[^ ]+) (?P<params>\{.*\})'`.
+
+Statuses: PASS, FAIL (wrong keys or value), MISSING, DUPLICATE (`once` fired twice), EXTRA (planned, not expected
+here), UNPLANNED. MISSING is the app's fault only if the run reached the screen that fires it. `captured=0` means the
+build prints no events; say that instead of reporting them all missing.
+
+Before the first run of a task that could fire events, ask once whether to check them, unless the user already said.
+
+- With Amplitude's MCP tools, confirm what arrived. **Read only**: never create, change, delete or share anything,
+  even when the plan and Amplitude disagree. Never query a Production project.
+- Never tap buy, subscribe or restore. Backend events, real sign-in and purchases cannot be tested here: say so.
+- Report one table per journey (Event | Status | Detail), then the app's faults, then what was not testable.

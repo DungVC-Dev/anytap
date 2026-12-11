@@ -1,0 +1,86 @@
+---
+name: anytap
+description: Use when asked to run, verify, re-test or screenshot a screen or flow of an iPhone or Android app on a real phone, an Android emulator, the iOS Simulator, iPhone Duo or CarPlay, including system apps such as Settings, several phones at once, PR evidence, or Amplitude events against a tracking plan. Not for release, archive or full-suite runs.
+---
+
+# anytap
+
+One command, `anytap`, drives phones from JSON steps. Nothing is installed on the phone and no Xcode is
+needed, except where the table says so. If the shell does not find it, it
+is `bin/anytap` of this plugin, two folders above this file's folder: call it by that full path. Else:
+`npm install -g anytap`.
+
+| Test on | Use |
+|---|---|
+| iPhone, iOS 27 or later, USB | `anytap` (below) |
+| Android 10 or later, phone or emulator | `anytap` (below); read [references/android.md](references/android.md) |
+| iPhone before iOS 27, or a step or video the engine refuses | `anytap runner` (Xcode): [references/runner.md](references/runner.md) |
+| iOS Simulator, iPhone Duo | `anytap simulator` (Xcode): [references/simulator.md](references/simulator.md) |
+| CarPlay | `anytap carplay` (Xcode): [references/carplay.md](references/carplay.md) |
+| Amplitude events | [references/amplitude.md](references/amplitude.md) |
+| A `--record` session's videos | [references/review.md](references/review.md) |
+| Liquid Glass | [references/liquid-glass.md](references/liquid-glass.md) |
+
+With a phone plugged in, use the phone. On a Simulator request without Xcode, say that the Simulator comes
+with Xcode, and offer a phone.
+
+## Run
+
+```bash
+anytap devices                       # then --device <id or name>; a,b or all runs on several at once
+anytap flow.json [--device …] [--install <apk|ipa|app>] [--log] [--before] [--json]
+anytap do '[{"type":"launch"},{"type":"tap_label","label":"About","expect":{"label":"Name"}}]' --app <id>
+anytap check | stop | lock           # what is missing; free the phone; lock it
+```
+
+```json
+{
+  "version": 1,
+  "name": "open-about",
+  "expect": "About page on screen",
+  "app": {"ios": "com.apple.Preferences", "android": "com.android.settings"},
+  "actions": [
+    {"type": "tap_label", "label": "General", "on": "ios"},
+    {"type": "scroll_to", "label": "About phone", "on": "android"},
+    {"type": "tap_first", "label_contains": "About", "expect": {"label_contains": "Model"}},
+    {"type": "screenshot", "name": "about"}
+  ]
+}
+```
+
+A step with `"on"` runs only on that platform. `"app": {"bundle_id": …}` or `{"package": …}` is enough for
+one. The Home Screen is the app `home`.
+
+**Actions**: `launch` `activate` `terminate` `open_url` · `wait` `wait_absent` `wait_change` `assert_absent`
+`assert_count` `assert_value` `dump` `screenshot` `pause` · `tap_label` `tap_first` `tap_nearest` `tap_point`
+`tap_alert` `long_press` `double_tap` `drag` `swipe` `edge_swipe` `scroll_to` `pull_to_refresh` `back` ·
+`type_text` `clear_text` `press_key` `key_combo` `dismiss_keyboard` `set_switch` `press_button`.
+`scroll_to`'s and `swipe`'s `direction` is the way the finger moves: `up` (the default) shows what is below.
+
+On an iPhone `type_text` takes only what a US keyboard has.
+
+**Selectors**: `label`, `label_contains`, `id`, `value`, `element_type`, `enabled`, `label_is_empty`, `frame`.
+Any step: `optional`, `timeout`, `post_delay`, `expect`. `tap_label` means a button unless `element_type` says
+otherwise.
+
+**Setup**: `launch`, `launch_arguments`, `optional_permission_labels` (the buttons that may answer prompts).
+
+## Rules
+
+- One flow: the shortest way to the state, then an assertion of the outcome. More cases only when asked.
+- Every gesture carries an `expect`. The answer lists the visible labels: no `dump` or `pause` as a habit.
+- Unknown screen: go step by step with `do`, then write the flow from what worked.
+- After two failed reruns, stop and report. Never switch to another driver.
+- A destructive-looking step (Delete, Pay, Send, Sign Out…) among several is refused; send it alone, and only
+  when the user asked for it. Change no setting the user did not name.
+- `busy` means another run holds the phone. Never stop a run that is not yours.
+- Prompt answers: declare only the one that is safe, such as "Don't Allow".
+- Finished: `anytap stop`.
+- Relay each `file://` path as a link.
+
+## Evidence
+
+A flow that passes in a git checkout is filed by itself in `~/Desktop/<project> <ticket>/`, with a captioned
+sheet; the ticket is the branch's `ABC-12`. `--before` files a run that failed at its outcome: the bug. Give it
+words with `"evidence": {"ticket", "label", "caption", "case", "shots": ["name"]}`; `"evidence": false` turns it
+off. To change a sheet, edit `source/sheet.json` there and run `anytap evidence <it>`.

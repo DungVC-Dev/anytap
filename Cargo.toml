@@ -1,0 +1,76 @@
+[workspace]
+members = ["vendor/*"]
+exclude = ["vendor/LICENSE-iphone-control"]
+resolver = "3"
+
+# vendor/ holds five crates of iphone-control v0.3.3 (MIT, vendor/LICENSE-iphone-control):
+# https://github.com/Derrors/iphone-control, commit 09a8758513b319dcea7c1f3ceec04788647059c1.
+# ictl-ui's tests are left out, and the functions marked "anytap:" are added. The versions below are theirs, except serde: they pin 1.0.229,
+# which was yanked from crates.io.
+[workspace.package]
+version = "0.3.3"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+repository = "https://github.com/Derrors/iphone-control"
+homepage = "https://github.com/Derrors/iphone-control"
+
+[workspace.dependencies]
+idevice = { version = "=0.1.68", default-features = false, features = [
+    "ring", "usbmuxd", "pair", "amfi", "afc", "core_device_proxy", "tunnel_tcp_stack", "rsd", "xpc",
+    "core_device", "display_stream", "cryptexd", "mobile_image_mounter", "tss", "installation_proxy",
+    "springboardservices", "misagent", "xctest", "syslog_relay", "crashreportcopymobile",
+] }
+tokio = { version = "=1.54.1", features = ["full"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["form", "rustls-no-provider"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring"] }
+quick-xml = "=0.42.0"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+tracing = "=0.1.44"
+plist = "=1.10.4"
+uuid = { version = "=1.29.3", features = ["v4"] }
+regex = "=1.13.2"
+ictl-ax = { path = "vendor/ictl-ax" }
+ictl-ui = { path = "vendor/ictl-ui" }
+ictl-device = { path = "vendor/ictl-device" }
+ictl-l10n = { path = "vendor/ictl-l10n" }
+ictl-webinspector = { path = "vendor/ictl-webinspector" }
+
+[package]
+name = "anytap"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+description = "UI tests on an iPhone or Android phone, with no Xcode and nothing installed on it"
+
+[dependencies]
+ictl-device.workspace = true
+ictl-ax.workspace = true
+ictl-ui.workspace = true
+ictl-l10n.workspace = true
+rustls.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+idevice.workspace = true
+plist.workspace = true
+base64 = "0.23"
+png = "0.18"
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+roxmltree = "0.20"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[patch.crates-io]
+# The fixed cryptexd install isn't in a released idevice yet.
+idevice = { git = "https://github.com/jkcoxson/idevice", rev = "89702099f4d7552f704f93b4526756abda319ceb" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

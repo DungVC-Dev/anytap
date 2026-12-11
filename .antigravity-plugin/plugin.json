@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "anytap",
+  "displayName": "anytap",
+  "version": "0.1.0",
+  "description": "Test an app on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay, with screenshots and PR evidence.",
+  "logo": "assets/anytap.png",
+  "suggestedPrompts": [
+    "Open this screen on my Android phone and take a screenshot.",
+    "Verify this flow on my iPhone.",
+    "Run this flow on every phone that is plugged in."
+  ],
+  "author": {
+    "name": "DungVC"
+  }
+}
