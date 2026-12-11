@@ -1,4 +1,5 @@
 <div align="center">
+  <img src="assets/anytap.png" width="176" alt="anytap logo">
   <h1>anytap</h1>
   <p><strong>Tell your coding agent what to check on any phone. Get a PASS/FAIL and screenshots you can review.</strong></p>
 
