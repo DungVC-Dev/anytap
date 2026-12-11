@@ -11,6 +11,7 @@ use crate::phone::{Result, note_failure};
 use crate::screen::{Frame, Screen};
 
 const AX_WAIT: Duration = Duration::from_secs(5);
+const WAKE_EVERY: Duration = Duration::from_secs(8);
 /// axauditd is ended at most once in this long: a phone it does not help is reported, not hammered.
 const AX_RESTART_EVERY: Duration = Duration::from_secs(60);
 
@@ -21,6 +22,7 @@ pub struct Iphone {
     web: HashMap<i64, bool>,
     bounds: Frame,
     ax_restarted: Option<Instant>,
+    woken: Option<Instant>,
     log: Option<std::path::PathBuf>,
     /// What copies the app's output to `log`.
     logging: Vec<tokio::task::JoinHandle<()>>,
@@ -46,6 +48,7 @@ impl Iphone {
             web: HashMap::new(),
             bounds: Frame::default(),
             ax_restarted: None,
+            woken: None,
             log: None,
             logging: Vec::new(),
         };
@@ -147,6 +150,14 @@ impl Iphone {
             && t.ax_frontmost_pid(AX_WAIT).await.is_err()
         {
             self.close().await;
+        }
+    }
+
+    /// The touch session shows the screen to this Mac, and an iPhone does not turn off a screen that is shown.
+    pub async fn keep_awake(&mut self) {
+        if self.woken.is_none_or(|t| t.elapsed() > WAKE_EVERY) {
+            self.woken = Some(Instant::now());
+            let _ = self.hid().await;
         }
     }
 

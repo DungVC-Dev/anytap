@@ -13,12 +13,13 @@ use serde_json::{Map, Value, json};
 
 use crate::flow::{ACTIONS, ANDROID_BUTTONS};
 use crate::guard;
-use crate::phone::Result;
+use crate::phone::{Platform, Result};
 
 const USAGE: &str = "usage: anytap <flow.json> [--device <name|id>[,…]|all] [--install <apk|ipa|app>] [--log] [--before] [--artifacts-root <dir>] [--session <name>] [--json]
        anytap do '<action json or array>' [--app <id>] [--device …] [--out <dir>] [--log] [--labels all|changed|none] [--prompt-labels \"Allow, …\"]
        anytap devices | check | serve [--install …] | status | stop | lock   [--device …]
        anytap amplitude plan|code|key|match …
+       anytap auto start|do|stop    Android Auto: the phone on a car's screen
        anytap evidence <sheet.json> | --folder <project root>
        anytap update [on|off|status]
        anytap setup [--uninstall]   the skills for Claude Code, Codex, Antigravity, Gemini CLI and Cursor
@@ -36,7 +37,7 @@ pub fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default())
 }
 
-fn cache() -> PathBuf {
+pub fn cache() -> PathBuf {
     std::env::var_os("ANYTAP_CACHE").map_or_else(|| home().join("Library/Caches/anytap"), PathBuf::from)
 }
 
@@ -97,18 +98,6 @@ pub fn link(path: &Path) -> String {
 
 // MARK: - Phones
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Platform {
-    Ios,
-    Android,
-}
-
-impl Platform {
-    fn name(self) -> &'static str {
-        if self == Platform::Ios { "ios" } else { "android" }
-    }
-}
-
 struct Device {
     platform: Platform,
     serial: String,
@@ -155,6 +144,11 @@ fn listed(text: &str) -> Vec<(String, String)> {
 fn devices() -> Result<Vec<Device>> {
     let iphones = crate::block_on(crate::ios::list()).unwrap_or_default();
     let mut found: Vec<Device> = iphones.iter().map(iphone).collect();
+    if crate::sim::present() {
+        found.extend(crate::sim::list().into_iter().map(|(serial, name, os)| Device {
+            platform: Platform::Simulator, serial, name: format!("{name} (Simulator)"), state: "device".into(), os, sdk: MIN_IOS, booted: true,
+        }));
+    }
     match androids() {
         Ok(list) => found.extend(list),
         // A Mac that only tests iPhones needs no adb.
@@ -213,9 +207,13 @@ fn picked(requested: Option<&str>, mut found: Vec<Device>) -> Result<Device> {
             _ => Err(format!("device '{wanted}' matches several: {}; pass the serial", names(&found))),
         };
     }
+    // A Simulator is meant only when it is named, or there is nothing else.
+    if found.iter().any(|d| d.platform != Platform::Simulator) {
+        found.retain(|d| d.platform != Platform::Simulator);
+    }
     match found.len() {
         1 => Ok(found.remove(0)),
-        0 => Err("no phone: plug in an iPhone (iOS 27 or later), or an Android phone with USB debugging on, or start an emulator".into()),
+        0 => Err("no phone: plug in an iPhone (iOS 27 or later), or an Android phone with USB debugging on, or start an emulator or a Simulator".into()),
         _ => Err(format!("pass --device: {}", names(&found))),
     }
 }
@@ -234,6 +232,20 @@ fn resolve(a: &Arguments, flow: Option<&str>) -> Result<Device> {
     picked(wanted.as_deref(), devices()?)
 }
 
+/// The Android phone meant: its serial and name.
+pub fn android_phone(requested: Option<&str>) -> Result<(String, String)> {
+    let mut found = androids()?;
+    if requested.is_none() {
+        // An emulator has no Android Auto.
+        found.retain(|d| !d.serial.starts_with("emulator-"));
+    }
+    let d = picked(requested, found)?;
+    match missing(&d) {
+        Some(why) => Err(why),
+        None => Ok((d.serial, d.name)),
+    }
+}
+
 fn missing(d: &Device) -> Option<String> {
     if d.platform == Platform::Ios {
         if d.state != "device" {
@@ -241,6 +253,9 @@ fn missing(d: &Device) -> Option<String> {
         }
         // A locked iPhone may not say.
         return (d.sdk > 0 && d.sdk < MIN_IOS).then(|| format!("iOS 27 or later is needed ({} has {})", d.name, d.os));
+    }
+    if d.platform == Platform::Simulator {
+        return None;
     }
     if d.state != "device" {
         return Some(format!("{} is {}: turn USB debugging on in Developer options, unlock the phone and accept this Mac", d.serial, d.state));
@@ -272,6 +287,7 @@ fn ask(serial: &str, request: &Value, wait: Duration) -> Result<Value> {
 fn alive(serial: &str) -> Option<Platform> {
     let answer = ask(serial, &json!({"op": "ping"}), Duration::from_secs(3)).ok()?;
     match answer["platform"].as_str()? {
+        "ios" if answer["simulator"] == true => Some(Platform::Simulator),
         "ios" => Some(Platform::Ios),
         _ => Some(Platform::Android),
     }
@@ -315,7 +331,11 @@ fn start(d: &Device) -> Result<()> {
         .args(["serve", "--udid", serial, "--socket"])
         .arg(&path)
         .args(["--idle", &idle])
-        .args((d.platform == Platform::Android).then_some("--android"))
+        .args(match d.platform {
+            Platform::Android => Some("--android"),
+            Platform::Simulator => Some("--simulator"),
+            Platform::Ios => None,
+        })
         .stdin(Stdio::null())
         .stdout(output)
         .stderr(errors)
@@ -400,7 +420,7 @@ fn budget(actions: &[Value], base: f64) -> Duration {
 }
 
 /// A name a step gave, as one file name.
-fn file_name(name: &str) -> String {
+pub fn file_name(name: &str) -> String {
     let safe = name.replace(['/', '\\', '\0'], "-");
     if matches!(safe.as_str(), "" | "." | "..") { "shot".into() } else { safe }
 }
@@ -514,6 +534,7 @@ pub fn run(args: &[String]) -> Result<i32> {
             return Ok(0);
         }
         Some("amplitude") => return crate::amplitude::run(&args[1..]),
+        Some("auto") => return crate::auto::run(&args[1..]),
         Some("evidence") => return crate::evidence::run(&args[1..]),
         Some(name) if ENGINES.iter().any(|(n, _)| *n == name) => return engine(name, &args[1..]),
         Some("update") => return crate::update::run(&args[1..]),
@@ -622,8 +643,9 @@ fn install(d: &Device, package: &str) -> Result<()> {
     }
     let apk = path.extension().is_some_and(|e| e == "apk");
     match d.platform {
-        Platform::Ios if apk => Err("an .apk is for Android; an iPhone takes an .ipa or .app".into()),
+        Platform::Ios | Platform::Simulator if apk => Err("an .apk is for Android; an iPhone takes an .ipa or .app".into()),
         Platform::Ios => crate::block_on(crate::ios::install(&d.serial, &path)),
+        Platform::Simulator => crate::block_on(crate::sim::install(&d.serial, &path)),
         Platform::Android if !apk => Err("Android takes an .apk".into()),
         Platform::Android => adb(&["-s", &d.serial, "install", "-r", &path.to_string_lossy()]).map(|_| ()),
     }
@@ -632,7 +654,7 @@ fn install(d: &Device, package: &str) -> Result<()> {
 /// The Home Screen is "home" on both.
 fn home_id(platform: Platform, id: &str) -> &str {
     match (platform, id) {
-        (Platform::Ios, "home") => "com.apple.springboard",
+        (Platform::Ios | Platform::Simulator, "home") => "com.apple.springboard",
         (Platform::Android, "com.apple.springboard") => "home",
         _ => id,
     }

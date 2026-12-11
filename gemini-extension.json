@@ -1,6 +1,6 @@
 {
   "name": "anytap",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Test an app on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay, with screenshots and PR evidence.",
   "contextFileName": "GEMINI.md"
 }

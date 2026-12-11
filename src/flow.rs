@@ -211,7 +211,7 @@ impl Runner {
     pub async fn handle(&mut self, request: &Value) -> (Value, bool) {
         let op = request.get("op").and_then(Value::as_str).unwrap_or_default();
         if op == "ping" {
-            return (json!({"status": "pass", "pong": true, "platform": self.phone.platform(), "version": env!("CARGO_PKG_VERSION")}), false);
+            return (json!({"status": "pass", "pong": true, "platform": self.phone.platform(), "simulator": self.phone.simulator(), "version": env!("CARGO_PKG_VERSION")}), false);
         }
         if op == "stop" {
             return (json!({"status": "pass"}), true);
@@ -222,6 +222,7 @@ impl Runner {
         self.screenshots.clear();
         self.last = None;
         self.phone.refresh().await;
+        self.phone.keep_awake().await;
         let log = request.get("log").and_then(Value::as_str).map(std::path::PathBuf::from);
         let logged = log.is_some();
         if let Err(e) = self.phone.start_log(log).await {
@@ -721,6 +722,10 @@ impl Runner {
                 let (from, to) =
                     edge_points(edge, number(a, "at").unwrap_or(0.5), number(a, "distance").unwrap_or(0.8), &bounds)
                         .ok_or(format!("edge must be left, right, top or bottom in action {index}"))?;
+                // Before iOS 26 a screen still sliding in takes no swipe back.
+                if self.phone.simulator() {
+                    pause(0.5).await;
+                }
                 self.drag(from, to, 0.0, number(a, "duration").unwrap_or(0.35)).await?;
                 pause(post).await;
             }
@@ -901,7 +906,12 @@ impl Runner {
             }
             "pause" => {
                 self.last = None;
-                pause(number(a, "seconds").unwrap_or(1.0)).await;
+                let end = Instant::now() + span(number(a, "seconds").unwrap_or(1.0));
+                while !crate::stopping() && Instant::now() < end {
+                    pause((end - Instant::now()).as_secs_f64().min(2.0)).await;
+                    self.phone.keep_awake().await;
+                }
+                take_failure();
             }
             "screenshot" => {
                 let name = name();
@@ -1107,7 +1117,8 @@ impl Runner {
         };
         let (s, i) = self.target(timeout, field).await?;
         let f = s.nodes[i].frame;
-        let mut x = f.x + f.w * 0.9;
+        // The end, to type after what is there; an empty one may have an unlisted Dictate button at its end.
+        let mut x = f.x + f.w * if s.nodes[i].value.is_empty() { 0.5 } else { 0.9 };
         for b in s.nodes.iter().filter(|n| n.kind == "Button" && n.frame.w < f.w / 2.0 && f.contains(n.frame.mid())) {
             x = x.min(b.frame.x.min(b.frame.mid().0 - 22.0) - 8.0);
         }

@@ -8,6 +8,7 @@ use ictl_device::Button;
 use crate::android::Android;
 use crate::ios::Iphone;
 use crate::screen::Screen;
+use crate::sim::Simulator;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -25,6 +26,21 @@ pub fn note_failure() {
 pub enum Phone {
     Ios(Box<Iphone>),
     Android(Box<Android>),
+    Simulator(Box<Simulator>),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Platform {
+    Ios,
+    Android,
+    Simulator,
+}
+
+impl Platform {
+    /// A step's "on".
+    pub fn name(self) -> &'static str {
+        if self == Platform::Android { "android" } else { "ios" }
+    }
 }
 
 macro_rules! both {
@@ -33,22 +49,27 @@ macro_rules! both {
             match self {
                 Phone::Ios(p) => p.$name($($arg),*).await,
                 Phone::Android(p) => p.$name($($arg),*).await,
+                Phone::Simulator(p) => p.$name($($arg),*).await,
             }
         })*
     };
 }
 
 impl Phone {
-    pub async fn open(id: &str, android: bool) -> Result<Self> {
-        Ok(if android {
-            Phone::Android(Box::new(Android::open(id).await?))
-        } else {
-            Phone::Ios(Box::new(Iphone::open(id).await?))
+    pub async fn open(id: &str, platform: Platform) -> Result<Self> {
+        Ok(match platform {
+            Platform::Android => Phone::Android(Box::new(Android::open(id).await?)),
+            Platform::Ios => Phone::Ios(Box::new(Iphone::open(id).await?)),
+            Platform::Simulator => Phone::Simulator(Box::new(Simulator::open(id).await?)),
         })
     }
 
     pub fn android(&self) -> bool {
         matches!(self, Phone::Android(_))
+    }
+
+    pub fn simulator(&self) -> bool {
+        matches!(self, Phone::Simulator(_))
     }
 
     pub fn platform(&self) -> &'static str {
@@ -64,6 +85,8 @@ impl Phone {
         /// Must run before the process ends: an open HID session keeps an iPhone awake with its icon showing.
         close() -> ();
         refresh() -> ();
+        /// Keeps the screen from turning off; called often.
+        keep_awake() -> ();
         read() -> Result<Screen>;
         tap(p: (f64, f64)) -> Result<()>;
         double_tap(p: (f64, f64)) -> Result<()>;
@@ -91,7 +114,7 @@ impl Phone {
     /// A button only Android has.
     pub async fn android_key(&mut self, code: u64) -> Result<()> {
         match self {
-            Phone::Ios(_) => Err("only Android has that button".into()),
+            Phone::Ios(_) | Phone::Simulator(_) => Err("only Android has that button".into()),
             Phone::Android(p) => p.press_key(code, 0).await,
         }
     }

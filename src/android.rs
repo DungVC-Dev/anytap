@@ -163,6 +163,7 @@ impl Android {
         if self.woken.is_some_and(|t| t.elapsed() < WAKE_EVERY) {
             return Ok(());
         }
+        self.woken = Some(Instant::now());
         let off = !self.shell("dumpsys power | grep -m1 mWakefulness=").await?.contains("Awake");
         if off {
             self.shell("input keyevent 224; wm dismiss-keyguard").await?;
@@ -173,8 +174,11 @@ impl Android {
                 crate::phone::take_failure();
             }
         }
-        self.woken = Some(Instant::now());
         Ok(())
+    }
+
+    pub async fn keep_awake(&mut self) {
+        let _ = self.wake().await;
     }
 
     pub async fn read(&mut self) -> Result<Screen> {

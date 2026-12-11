@@ -76,7 +76,9 @@ PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/lo
 | Android 10+ phone or emulator | `adb` | Yes | No |
 | iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
 | iPhone before iOS 27 | Xcode, Python 3 | Yes | Yes |
-| iOS Simulator, iPhone Duo | Xcode, Python 3 | Yes | Yes |
+| iOS Simulator | Xcode | Yes | With `anytap simulator` (Python 3) |
+| iPhone Duo | Xcode, Python 3 | Yes | Yes |
+| Android Auto, with an Android phone | Google's Desktop Head Unit | Yes | No |
 | CarPlay Simulator | Xcode, Python 3 | Yes | No |
 | CarPlay with a USB iPhone | Xcode, Python 3 | Yes | Yes |
 
@@ -136,6 +138,7 @@ Run by hand: `anytap flow.json --device all`.
 |---|---|
 | `anytap <flow.json>`, `anytap do` | Run a flow, or a few steps |
 | `anytap devices`, `check`, `stop`, `lock` | Phones |
+| `anytap auto` | Android Auto |
 | `anytap simulator`, `carplay`, `runner` | The Xcode engines |
 | `anytap review`, `report`, `map`, `clean` | Their videos, results, screen maps and caches |
 | `anytap evidence` | Redraw an evidence sheet |
@@ -189,7 +192,9 @@ This repository does not currently declare a project-wide license. What it is bu
   [`vendor/LICENSE-iphone-control`](vendor/LICENSE-iphone-control).
 - [AXe](https://github.com/cameroncooke/AXe) by Cameron Cooke: the Simulator. MIT; see
   [`engines/vendor/AXe-LICENSE`](engines/vendor/AXe-LICENSE).
-- [baguette](https://github.com/tddworks/baguette) by TDDWorks: CarPlay. Apache-2.0; see
+- [idb](https://github.com/facebook/idb) by Meta: how the Simulator takes touches. MIT; see
+  [`vendor/LICENSE-idb`](vendor/LICENSE-idb).
+- [baguette](https://github.com/tddworks/baguette) by TDDWorks: CarPlay, and touches before Xcode 27. Apache-2.0; see
   [`engines/vendor/baguette-LICENSE`](engines/vendor/baguette-LICENSE).
 - The Rust libraries: [`bin/THIRD-PARTY.txt`](bin/THIRD-PARTY.txt).
 - The developer disk image in [`ddi/`](ddi/) is Apple's.

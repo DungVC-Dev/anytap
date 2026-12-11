@@ -1,6 +1,6 @@
 ---
 name: anytap
-description: Use when asked to run, verify, re-test or screenshot a screen or flow of an iPhone or Android app on a real phone, an Android emulator, the iOS Simulator, iPhone Duo or CarPlay, including system apps such as Settings, several phones at once, PR evidence, or Amplitude events against a tracking plan. Not for release, archive or full-suite runs.
+description: Use when asked to run, verify, re-test or screenshot a screen or flow of an iPhone or Android app on a real phone, an Android emulator, the iOS Simulator, iPhone Duo, CarPlay or Android Auto, including system apps such as Settings, several phones at once, PR evidence, or Amplitude events against a tracking plan. Not for release, archive or full-suite runs.
 ---
 
 # anytap
@@ -15,8 +15,10 @@ is `bin/anytap` of this plugin, two folders above this file's folder: call it by
 | iPhone, iOS 27 or later, USB | `anytap` (below) |
 | Android 10 or later, phone or emulator | `anytap` (below); read [references/android.md](references/android.md) |
 | iPhone before iOS 27, or a step or video the engine refuses | `anytap runner` (Xcode): [references/runner.md](references/runner.md) |
-| iOS Simulator, iPhone Duo | `anytap simulator` (Xcode): [references/simulator.md](references/simulator.md) |
+| A booted iOS Simulator | `anytap … --device <its id>` (below; needs Xcode). It reads no text inside web pages |
+| A Simulator turned sideways, recorded or with more than one display (iPhone Duo), pinch, dark mode | `anytap simulator` (Xcode): [references/simulator.md](references/simulator.md) |
 | CarPlay | `anytap carplay` (Xcode): [references/carplay.md](references/carplay.md) |
+| Android Auto | `anytap auto`: [references/android-auto.md](references/android-auto.md) |
 | Amplitude events | [references/amplitude.md](references/amplitude.md) |
 | A `--record` session's videos | [references/review.md](references/review.md) |
 | Liquid Glass | [references/liquid-glass.md](references/liquid-glass.md) |
@@ -77,7 +79,7 @@ otherwise.
   when the user asked for it. Change no setting the user did not name.
 - `busy` means another run holds the phone. Never stop a run that is not yours.
 - Prompt answers: declare only the one that is safe, such as "Don't Allow".
-- Finished: `anytap stop`.
+- Finished: `anytap stop`. Until then (or 5 idle minutes) anytap keeps the phone's screen on.
 - Relay each `file://` path as a link.
 
 ## Evidence

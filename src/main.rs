@@ -6,6 +6,7 @@
 
 mod amplitude;
 mod adb;
+mod auto;
 mod android;
 mod cli;
 mod evidence;
@@ -14,6 +15,7 @@ mod guard;
 mod ios;
 mod phone;
 mod screen;
+mod sim;
 mod update;
 
 use std::os::unix::fs::PermissionsExt;
@@ -26,13 +28,13 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
 
 use flow::Runner;
-use phone::Phone;
+use phone::{Phone, Platform};
 
 struct Options {
     udid: String,
     socket: String,
     idle: Duration,
-    android: bool,
+    platform: Platform,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -41,7 +43,11 @@ fn options(args: &[String]) -> Result<Options, String> {
         udid: get("--udid").ok_or("--udid is missing")?,
         socket: get("--socket").ok_or("--socket is missing")?,
         idle: Duration::from_secs(get("--idle").and_then(|v| v.parse().ok()).unwrap_or(300)),
-        android: args.iter().any(|a| a == "--android"),
+        platform: match args {
+            _ if args.iter().any(|a| a == "--android") => Platform::Android,
+            _ if args.iter().any(|a| a == "--simulator") => Platform::Simulator,
+            _ => Platform::Ios,
+        },
     })
 }
 
@@ -83,7 +89,7 @@ async fn serve(o: Options) -> Result<(), String> {
         tokio::time::sleep(Duration::from_secs(20)).await;
         std::process::exit(1);
     });
-    let mut runner = Runner::new(Phone::open(&o.udid, o.android).await?);
+    let mut runner = Runner::new(Phone::open(&o.udid, o.platform).await?);
     // The caller made sure no live server has this path.
     let _ = std::fs::remove_file(&o.socket);
     let listener = match UnixListener::bind(&o.socket) {
@@ -112,7 +118,10 @@ pub fn stopping() -> bool {
 async fn requests(listener: &UnixListener, runner: &mut Runner, idle: Duration) {
     let mut since = Instant::now();
     while !stopping() && since.elapsed() < idle {
-        let Ok(accepted) = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await else { continue };
+        let Ok(accepted) = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await else {
+            runner.phone.keep_awake().await;
+            continue;
+        };
         let Ok((stream, _)) = accepted else { return };
         if answer(stream, runner).await {
             return;

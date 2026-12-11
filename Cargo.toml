@@ -41,7 +41,7 @@ ictl-webinspector = { path = "vendor/ictl-webinspector" }
 
 [package]
 name = "anytap"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -64,6 +64,9 @@ png = "0.18"
 ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 roxmltree = "0.20"
+objc2 = { version = "0.6.5", features = ["exception"] }
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "NSURL", "NSValue", "objc2-core-foundation"] }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 
 [patch.crates-io]
