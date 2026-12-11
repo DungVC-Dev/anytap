@@ -573,6 +573,8 @@ fn start_app_log(udid: &str, bundle: &str, log: Option<&Path>) -> Result<Value> 
         }
         std::thread::sleep(Duration::from_millis(300));
     }
+    // The app's first rows move while the rest comes in: a tap would land on another.
+    std::thread::sleep(Duration::from_millis(1500));
     Ok(state)
 }
 
