@@ -66,13 +66,15 @@ impl Iphone {
         Ok(phone)
     }
 
-    /// The image is kept on this Mac: an iPhone loses it when it restarts.
+    /// The image comes with anytap. A newer one is kept on this Mac: an iPhone loses it when it restarts.
     async fn mount_image(&mut self) -> std::result::Result<(), DeviceError> {
         use ictl_device::ddi::{DEFAULT_BASE_URL, FILES, cache_complete, ensure_cache};
         let kept = crate::cli::home().join(".local/share/anytap/ddi");
-        if cache_complete(&kept, &FILES) && self.tunnel().await.is_ok() {
-            let tunnel = self.tunnel.as_mut().expect("just opened");
-            if tunnel.mount_ddi(&kept).await.is_ok() {
+        let bundled = crate::cli::package().map(|p| p.join("ddi")).ok();
+        for dir in [Some(kept.clone()), bundled].into_iter().flatten().filter(|d| cache_complete(d, &FILES)) {
+            if let Ok(tunnel) = self.tunnel().await
+                && tunnel.mount_ddi(&dir).await.is_ok()
+            {
                 return Ok(());
             }
             // A newer iOS may want a newer image.

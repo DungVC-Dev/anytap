@@ -673,7 +673,7 @@ fn fan_out(args: &[String], wanted: &str) -> Result<i32> {
 // MARK: - Skill
 
 /// The folder this program came in: engines/ and skills/ are beside bin/.
-fn package() -> Result<PathBuf> {
+pub fn package() -> Result<PathBuf> {
     let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|e| e.to_string())?;
     let found = me.ancestors().skip(1).take(6).find(|d| d.join("skills/anytap/SKILL.md").is_file());
     let own = std::env::var_os("ANYTAP_HOME").map(PathBuf::from);

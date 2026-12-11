@@ -58,9 +58,9 @@ Then start a new session. `setup` adds the skills to Claude Code and Codex too: 
 | **iPhone** | Plug it in, trust the Mac, turn on **Settings → Privacy & Security → Developer Mode** |
 
 > [!NOTE]
-> Without Xcode, the first iPhone run downloads Apple's developer disk image (about 18 MB) from the
-> [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) mirror, and keeps it in
-> `~/.local/share/anytap/ddi`. The iPhone accepts it only with Apple's signature.
+> Without Xcode, anytap loads Apple's developer disk image into the iPhone after each restart. A copy from
+> [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) is in [`ddi/`](ddi/); a newer one is
+> downloaded (about 18 MB) only if the iPhone refuses it. The iPhone accepts it only with Apple's signature.
 
 ### 3. Ask for a check
 
@@ -197,3 +197,4 @@ This repository does not currently declare a project-wide license. What it is bu
 - [baguette](https://github.com/tddworks/baguette) by TDDWorks: CarPlay. Apache-2.0; see
   [`engines/vendor/baguette-LICENSE`](engines/vendor/baguette-LICENSE).
 - The Rust libraries: [`bin/THIRD-PARTY.txt`](bin/THIRD-PARTY.txt).
+- The developer disk image in [`ddi/`](ddi/) is Apple's.
