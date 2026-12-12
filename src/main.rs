@@ -8,6 +8,7 @@ mod amplitude;
 mod adb;
 mod auto;
 mod android;
+mod carplay;
 mod clean;
 mod cli;
 mod evidence;

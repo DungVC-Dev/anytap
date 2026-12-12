@@ -23,7 +23,7 @@ const USAGE: &str = "usage: anytap <flow.json> [--device <name|id>[,…]|all] [-
        anytap evidence <sheet.json> | --folder <project root>
        anytap update [on|off|status]
        anytap setup [--uninstall]   the skills for Claude Code, Codex, Antigravity, Gemini CLI and Cursor
-With Xcode and Python 3 (their own --help tells more):
+With Xcode (their own --help tells more):
        anytap simulator …           flows on the iOS Simulator and iPhone Duo
        anytap carplay …             phone + CarPlay flows
        anytap runner …              an iPhone through XCUITest: recording, pinch, iOS before 27
@@ -543,7 +543,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         Some("clean") => return crate::clean::main(&args[1..]),
         Some("tools") => return crate::tools::main(&args[1..]),
         Some("runner") => return crate::runner::main(&args[1..]),
-        Some(name) if ENGINES.iter().any(|(n, _)| *n == name) => return engine(name, &args[1..]),
+        Some("carplay") => return crate::carplay::main(&args[1..]),
         Some("update") => return crate::update::run(&args[1..]),
         Some("setup") => return setup(args.iter().any(|a| a == "--uninstall"), args.iter().any(|a| a == "--refresh")),
         _ => {}
@@ -729,19 +729,6 @@ pub fn package() -> Result<PathBuf> {
     let found = me.ancestors().skip(1).take(6).find(|d| d.join("skills/anytap/SKILL.md").is_file());
     let own = std::env::var_os("ANYTAP_HOME").map(PathBuf::from);
     own.or(found.map(Path::to_owned)).ok_or("anytap's other files are not beside it: reinstall it".into())
-}
-
-/// The commands that run engines/scripts.
-const ENGINES: [(&str, &str); 1] = [
-    ("carplay", "fast_carplay.py"),
-];
-
-fn engine(name: &str, args: &[String]) -> Result<i32> {
-    let script = ENGINES.iter().find(|(n, _)| *n == name).map(|(_, s)| *s).unwrap_or_default();
-    let path = package()?.join("engines/scripts").join(script);
-    crate::update::look();
-    let failed = Command::new("python3").arg("-B").arg(&path).args(args).exec();
-    Err(format!("Python 3 is needed for `anytap {name}` (Xcode's command line tools have it): {failed}"))
 }
 
 /// Where each agent looks for skills, if it is on this Mac.
