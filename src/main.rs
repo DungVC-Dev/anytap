@@ -13,9 +13,14 @@ mod evidence;
 mod flow;
 mod guard;
 mod ios;
+#[allow(dead_code)]
+mod media;
 mod phone;
 mod screen;
 mod sim;
+mod simulator;
+#[allow(dead_code)]
+mod uimap;
 mod update;
 
 use std::os::unix::fs::PermissionsExt;

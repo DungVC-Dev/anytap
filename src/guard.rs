@@ -8,7 +8,12 @@ use crate::phone::Result;
 /// guess about the screens in between.
 const DESTRUCTIVE: &str = "delete|remove|erase|reset|pay|buy|purchase|subscribe|send|sign[ -]?out|log[ -]?out|unpair|forget|\
 xóa|xoá|gỡ|đăng xuất|thanh toán|mua|gửi|đặt lại";
-const GESTURES: [&str; 5] = ["tap_label", "tap_first", "tap_nearest", "long_press", "double_tap"];
+const GESTURES: [&str; 6] = ["tap_label", "tap_first", "tap_nearest", "long_press", "double_tap", "two_finger_tap"];
+
+/// ANYTAP_`name`, or FAST_`name` as the Simulator's flows know it.
+fn variable(name: &str) -> Option<String> {
+    ["ANYTAP", "FAST"].iter().find_map(|tool| std::env::var(format!("{tool}_{name}")).ok())
+}
 
 /// `deleteAccountButton`, `btn_delete` and `Sign-Out` read as words.
 fn destructive(text: &str) -> bool {
@@ -21,7 +26,7 @@ fn destructive(text: &str) -> bool {
         spaced.push(if "_-.".contains(c) { ' ' } else { c });
         last = c;
     }
-    let own = std::env::var("ANYTAP_GUARD_WORDS").unwrap_or_default();
+    let own = variable("GUARD_WORDS").unwrap_or_default();
     let own: String = own.split(',').map(str::trim).filter(|w| !w.is_empty()).map(|w| format!("|{}", regex::escape(w))).collect();
     regex::Regex::new(&format!(r"(?i)\b({DESTRUCTIVE}{own})\b")).is_ok_and(|re| re.is_match(&spaced))
 }
@@ -40,7 +45,7 @@ pub fn check_actions(actions: &[Value]) -> Result<()> {
 
 /// The first destructive-looking gesture among several steps that does not say `"confirm": true`.
 pub fn risky_step(actions: &[Value]) -> Option<(usize, String)> {
-    if actions.len() < 2 && std::env::var("ANYTAP_GUARD_SINGLE").as_deref() != Ok("1") {
+    if actions.len() < 2 && variable("GUARD_SINGLE").as_deref() != Some("1") {
         return None;
     }
     actions.iter().enumerate().find_map(|(i, a)| {
