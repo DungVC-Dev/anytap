@@ -1,8 +1,8 @@
 import Foundation
 
 // The screen map's record of one request: the latest tree read before each gesture, the
-// gestures that succeeded, and the read the request ended on. fast_device.py merges it with
-// fast_ui_map.py; the rules mirror fast_ui_map.Trail on the Simulator.
+// gestures that succeeded, and the read the request ended on. anytap runner merges it with
+// the screen map (src/uimap.rs); the rules mirror its Trail on the Simulator.
 struct TrailNode: Equatable {
     let label: String
     let type: String

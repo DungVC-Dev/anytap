@@ -1,6 +1,6 @@
 {
   "name": "anytap",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "UI tests by AI agents on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay.",
   "bin": { "anytap": "bin/anytap" },
   "files": [

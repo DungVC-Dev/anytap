@@ -4,7 +4,7 @@ import Foundation
 // bare button labels and rules {"title_contains": …, "tap": …}. A rule whose title matches
 // owns the prompt: when its button is missing nothing is tapped, so a bare "Don’t Allow"
 // never answers a prompt a rule was written for. Bare labels answer in the order they are
-// declared. Mirrors prompt_choice in the Simulator engine (fast_ui.py).
+// declared. Mirrors prompt_choice in the Simulator engine (src/simulator).
 enum PromptRules {
     static func choice(title: String, buttons: [String], entries: [Any]) -> String? {
         var owned = false

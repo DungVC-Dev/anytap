@@ -1,6 +1,6 @@
 {
   "name": "anytap",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Test an app on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay, with screenshots and PR evidence.",
   "author": {
     "name": "DungVC"
