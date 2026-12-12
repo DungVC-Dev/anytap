@@ -535,6 +535,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         }
         Some("amplitude") => return crate::amplitude::run(&args[1..]),
         Some("auto") => return crate::auto::run(&args[1..]),
+        Some("simulator") => return crate::simulator::main(&args[1..]),
         Some("evidence") => return crate::evidence::run(&args[1..]),
         Some("review") => return crate::review::main(&args[1..]),
         Some("report") => return crate::report::main(&args[1..]),
@@ -731,8 +732,7 @@ pub fn package() -> Result<PathBuf> {
 }
 
 /// The commands that run engines/scripts.
-const ENGINES: [(&str, &str); 2] = [
-    ("simulator", "fast_ui.py"),
+const ENGINES: [(&str, &str); 1] = [
     ("carplay", "fast_carplay.py"),
 ];
 

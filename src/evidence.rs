@@ -38,7 +38,7 @@ pub(crate) fn failed(path: &Path, e: impl std::fmt::Display) -> String {
 }
 
 /// Safe in a file name and in a browser's upload dialog.
-fn safe(name: &str) -> String {
+pub(crate) fn safe(name: &str) -> String {
     let re = Regex::new(r"[^A-Za-z0-9._@-]+").expect("a regex");
     let name = re.replace_all(name, "-").trim_matches('-').to_owned();
     if name.is_empty() { "case".into() } else { name }
@@ -64,14 +64,14 @@ fn tickets_in(branch: &str) -> Option<String> {
     (!keys.is_empty()).then(|| keys.join(" "))
 }
 
-struct Folder {
-    path: PathBuf,
+pub(crate) struct Folder {
+    pub(crate) path: PathBuf,
     project: String,
     ticket: String,
 }
 
 /// Where the runs of this checkout go; `None` without a ticket.
-fn folder(root: &Path, evidence: &Map<String, Value>) -> Option<Folder> {
+pub(crate) fn folder(root: &Path, evidence: &Map<String, Value>) -> Option<Folder> {
     let named = text(evidence, "ticket").map(str::to_owned).or_else(|| variable("ANYTAP_EVIDENCE_TICKET"));
     let ticket = match named {
         Some(t) => t,
@@ -101,7 +101,7 @@ fn outcome(actions: &[Value]) -> usize {
 }
 
 /// A pass; or a "before" run that failed where the bug shows, and not on the way there.
-fn counts(passed: bool, before: bool, step: &str, actions: &[Value]) -> bool {
+pub(crate) fn counts(passed: bool, before: bool, step: &str, actions: &[Value]) -> bool {
     let at = step.split('_').next().and_then(|n| n.parse::<usize>().ok());
     passed || (before && at.is_some_and(|n| n >= outcome(actions)))
 }

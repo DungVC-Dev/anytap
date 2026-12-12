@@ -22,6 +22,7 @@ mod review;
 mod runner;
 mod screen;
 mod sim;
+mod simulator;
 mod tools;
 mod uimap;
 mod update;
