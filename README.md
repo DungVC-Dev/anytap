@@ -75,12 +75,12 @@ PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/lo
 |---|---|:---:|:---:|
 | Android 10+ phone or emulator | `adb` | Yes | No |
 | iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
-| iPhone before iOS 27 | Xcode, Python 3 | Yes | Yes |
-| iOS Simulator | Xcode | Yes | With `anytap simulator` (Python 3) |
-| iPhone Duo | Xcode, Python 3 | Yes | Yes |
+| iPhone before iOS 27 | Xcode | Yes | Yes |
+| iOS Simulator | Xcode | Yes | With `anytap simulator` |
+| iPhone Duo | Xcode | Yes | Yes |
 | Android Auto, with an Android phone | Google's Desktop Head Unit | Yes | No |
-| CarPlay Simulator | Xcode, Python 3 | Yes | No |
-| CarPlay with a USB iPhone | Xcode, Python 3 | Yes | Yes |
+| CarPlay Simulator | Xcode | Yes | No |
+| CarPlay with a USB iPhone | Xcode | Yes | Yes |
 
 Apple ships the Simulator and CarPlay tools with Xcode, so those targets need it.
 

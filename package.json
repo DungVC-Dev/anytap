@@ -4,9 +4,9 @@
   "description": "UI tests by AI agents on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay.",
   "bin": { "anytap": "bin/anytap" },
   "files": [
-    "bin/", "ddi/", "skills/", "assets/*.png", "engines/scripts/*.py", "!engines/scripts/test_*", "engines/scripts/shims/",
+    "bin/", "ddi/", "skills/", "assets/*.png",
     "engines/device-runner/", "engines/vendor/", "vendor/LICENSE-iphone-control", ".claude-plugin/", ".agents/",
-    ".antigravity-plugin/", "plugin.json", "gemini-extension.json", "GEMINI.md", "!**/__pycache__/**", "!**/xcuserdata/**"
+    ".antigravity-plugin/", "plugin.json", "gemini-extension.json", "GEMINI.md", "!**/xcuserdata/**"
   ],
   "os": ["darwin"],
   "cpu": ["arm64"],

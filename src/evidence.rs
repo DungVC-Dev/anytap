@@ -1,5 +1,5 @@
 //! Screenshots as evidence for a pull request: one folder per ticket on the Desktop, with a captioned sheet.
-//! The folder and `source/sheet.json` are the ones engines/scripts/fast_evidence.py writes for Simulator runs.
+//! The folder and `source/sheet.json` are the ones `anytap simulator` writes for its runs.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

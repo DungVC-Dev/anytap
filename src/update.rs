@@ -57,7 +57,7 @@ fn latest() -> Result<String> {
 /// Other commands, helpers or engines of anytap.
 fn busy() -> bool {
     let me = std::process::id().to_string();
-    let found = Command::new("pgrep").args(["-f", r"^[^ ]*anytap( |$)|/anytap/engines/scripts/"]).output();
+    let found = Command::new("pgrep").args(["-f", r"^[^ ]*anytap( |$)"]).output();
     found.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|p| p != me))
 }
 
