@@ -73,7 +73,6 @@ pub(super) fn axe_executable() -> String {
 }
 
 /// For CarPlay.
-#[allow(dead_code)]
 pub(crate) fn baguette_executable() -> String {
     if let Some(named) = variable("ANYTAP_BAGUETTE") {
         return expanded(&named).to_string_lossy().into_owned();

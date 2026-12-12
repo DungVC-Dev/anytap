@@ -83,7 +83,7 @@ const METRICS: [&str; 26] = [
 const DISPOSABLE: [&str; 2] = ["fastwf-", "fastui-"];
 
 /// The time, as `date` writes it.
-pub(super) fn now(format: &str) -> String {
+pub(crate) fn now(format: &str) -> String {
     let said =
         std::process::Command::new("date").arg(format).output().ok().and_then(|o| String::from_utf8(o.stdout).ok());
     said.map_or_else(|| std::process::id().to_string(), |s| s.trim().to_owned())

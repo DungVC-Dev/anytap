@@ -7,7 +7,7 @@ mod duo;
 mod lease;
 mod nodes;
 mod preferences;
-mod proc;
+pub(crate) mod proc;
 mod run;
 mod session;
 
@@ -22,16 +22,10 @@ use crate::phone::Result;
 use crate::uimap::Trail;
 
 // What CarPlay's flows need of the Simulator.
-#[allow(unused_imports)]
-pub(crate) use device::{baguette_executable, resolve_simulator};
-#[allow(unused_imports)]
-pub(crate) use duo::check_actions;
-#[allow(unused_imports)]
+pub(crate) use device::{baguette_executable, expanded, resolved};
 pub(crate) use lease::{Lease, teardown};
-#[allow(unused_imports)]
-pub(crate) use session::{
-    load as load_session, main as session_main, pointer as session_pointer, start as start_session,
-};
+pub(crate) use run::now;
+pub(crate) use session::{load as load_session, pointer as session_pointer, start as start_session};
 
 /// A describe-ui call costs about a second: a tree younger than this, taken by the wait that just succeeded, is
 /// still the screen the tap lands on.
