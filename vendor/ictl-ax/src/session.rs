@@ -336,6 +336,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         object: Option<ObjectRef>,
         params: &[(&str, Param)],
     ) -> Result<Response> {
+        self.action_request(request_type, 0, 0, object, params).await
+    }
+
+    /// anytap: [`Self::request`] with the request's `attributeType` and `actionType`
+    pub async fn action_request(
+        &self,
+        request_type: i64,
+        attribute: i64,
+        action: i64,
+        object: Option<ObjectRef>,
+        params: &[(&str, Param)],
+    ) -> Result<Response> {
         if self.is_closed() {
             return Err(AxError::Closed);
         }
@@ -343,7 +355,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         let (mut rx, flight) = self.start()?;
         let mut closed = self.closed.clone();
         let r = async {
-            let body = archive::encode_data(&archive::encode_request(request_type, 0, object, params, CLIENT_TYPE));
+            let body = archive::encode_data(&archive::encode_action_request(request_type, attribute, action, object, params, CLIENT_TYPE));
             let id = self.next_id.fetch_add(1, Ordering::Relaxed);
             let msg = dtx::invocation(id, "processDataFromHost:", vec![body], false);
             match tokio::time::timeout(WRITE_TIMEOUT, async { send(&mut *self.writer.lock().await, &msg).await }).await

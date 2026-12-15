@@ -75,7 +75,8 @@ PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/lo
 |---|---|:---:|:---:|
 | Android 10+ phone or emulator | `adb` | Yes | No |
 | iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
-| iPhone before iOS 27 | Xcode | Yes | Yes |
+| iPhone, iOS 26, USB | Nothing (no touch: elements are pressed, scrolled and typed into through accessibility) | Yes | With `anytap runner` (Xcode) |
+| iPhone before iOS 26 | Xcode: `anytap` uses its XCUITest runner by itself | Yes | Yes |
 | iOS Simulator | Xcode | Yes | With `anytap simulator` |
 | iPhone Duo | Xcode | Yes | Yes |
 | Android Auto, with an Android phone | Google's Desktop Head Unit | Yes | No |
@@ -89,7 +90,7 @@ Apple ships the Simulator and CarPlay tools with Xcode, so those targets need it
 ```mermaid
 flowchart LR
     A[AI agent] --> T[anytap]
-    T -->|USB| IP[iPhone, iOS 27+]
+    T -->|USB| IP[iPhone, iOS 26+]
     T -->|adb| AN[Android phone or emulator]
     T -->|Xcode| X[Simulator, CarPlay, older iPhones]
     IP --> R[PASS/FAIL + screenshots]

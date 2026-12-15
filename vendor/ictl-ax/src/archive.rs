@@ -321,6 +321,8 @@ pub fn encode_int_dict(entries: &[(&str, i64)]) -> Vec<u8> {
 pub enum Param {
     Int(i64),
     Ints(Vec<i64>),
+    /// anytap: a string (a value to set)
+    Str(String),
 }
 
 /// An element as the phone names it: its process and an ID unique within it
@@ -339,12 +341,24 @@ pub fn encode_request(
     params: &[(&str, Param)],
     client_type: i64,
 ) -> Vec<u8> {
+    encode_action_request(request_type, attribute, 0, object, params, client_type)
+}
+
+/// anytap: [`encode_request`] with its `actionType` (an action request's)
+pub fn encode_action_request(
+    request_type: i64,
+    attribute: i64,
+    action: i64,
+    object: Option<ObjectRef>,
+    params: &[(&str, Param)],
+    client_type: i64,
+) -> Vec<u8> {
     let mut w = Writer::new();
     let root = w.add(Value::Boolean(false)); // placeholder, replaced below
     let mut d = Dictionary::new();
     d.insert("requestType".into(), Value::Integer(request_type.into()));
     d.insert("attributeType".into(), Value::Integer(attribute.into()));
-    d.insert("actionType".into(), Value::Integer(0.into()));
+    d.insert("actionType".into(), Value::Integer(action.into()));
     d.insert("clientType".into(), Value::Integer(client_type.into()));
     let translation = match object {
         Some(o) => {
@@ -372,6 +386,7 @@ pub fn encode_request(
             .map(|(_, p)| {
                 Value::Uid(match p {
                     Param::Int(i) => w.add(Value::Integer((*i).into())),
+                    Param::Str(text) => w.add(Value::String(text.clone())),
                     Param::Ints(list) => {
                         let items: Vec<Value> =
                             list.iter().map(|i| Value::Uid(w.add(Value::Integer((*i).into())))).collect();

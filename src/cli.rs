@@ -26,11 +26,12 @@ const USAGE: &str = "usage: anytap <flow.json> [--device <name|id>[,…]|all] [-
 With Xcode (their own --help tells more):
        anytap simulator …           flows on the iOS Simulator and iPhone Duo
        anytap carplay …             phone + CarPlay flows
-       anytap runner …              an iPhone through XCUITest: recording, pinch, iOS before 27
+       anytap runner …              an iPhone through XCUITest: recording, pinch (an iPhone before iOS 26 uses it by itself)
        anytap review|report|map|clean …
        anytap tools install [axe|baguette]";
 const MIN_SDK: u64 = 29;
-const MIN_IOS: u64 = 27;
+/// What a Simulator is counted as: anytap drives its own.
+const MIN_IOS: u64 = crate::ios::NATIVE_IOS as u64;
 const SETUP: [&str; 4] = ["launch", "launch_arguments", "optional_permission_labels", "keep_conditions"];
 
 pub fn home() -> PathBuf {
@@ -43,7 +44,7 @@ pub fn cache() -> PathBuf {
 
 // MARK: - Arguments
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Arguments {
     words: Vec<String>,
     options: std::collections::HashMap<String, String>,
@@ -213,7 +214,7 @@ fn picked(requested: Option<&str>, mut found: Vec<Device>) -> Result<Device> {
     }
     match found.len() {
         1 => Ok(found.remove(0)),
-        0 => Err("no phone: plug in an iPhone (iOS 27 or later), or an Android phone with USB debugging on, or start an emulator or a Simulator".into()),
+        0 => Err("no phone: plug in an iPhone, or an Android phone with USB debugging on, or start an emulator or a Simulator".into()),
         _ => Err(format!("pass --device: {}", names(&found))),
     }
 }
@@ -248,11 +249,8 @@ pub fn android_phone(requested: Option<&str>) -> Result<(String, String)> {
 
 fn missing(d: &Device) -> Option<String> {
     if d.platform == Platform::Ios {
-        if d.state != "device" {
-            return Some(format!("{} is {}", d.name, d.state));
-        }
-        // A locked iPhone may not say.
-        return (d.sdk > 0 && d.sdk < MIN_IOS).then(|| format!("iOS 27 or later is needed ({} has {})", d.name, d.os));
+        // One before iOS 26 goes through the runner, which says what it needs.
+        return (d.state != "device").then(|| format!("{} is {}", d.name, d.state));
     }
     if d.platform == Platform::Simulator {
         return None;
@@ -562,7 +560,8 @@ fn command(name: &str, a: &Arguments) -> Result<i32> {
     let mut several = false;
     if name == "devices" {
         for d in devices()? {
-            println!("{} name={} {}={} state={}", d.serial, d.name, d.platform.name(), if d.os.is_empty() { "?" } else { &d.os }, d.state);
+            let engine = if by_runner(&d) { " engine=runner" } else { "" };
+            println!("{} name={} {}={} state={}{engine}", d.serial, d.name, d.platform.name(), if d.os.is_empty() { "?" } else { &d.os }, d.state);
         }
         return Ok(0);
     }
@@ -582,6 +581,9 @@ fn command(name: &str, a: &Arguments) -> Result<i32> {
         return Err(USAGE.into());
     }
     let d = resolve(a, None)?;
+    if by_runner(&d) && missing(&d).is_none() {
+        return runner_command(name, a, &d, &actions, several);
+    }
     match name {
         "check" => {
             println!("device={} id={} {}={} state={}", d.name, d.serial, d.platform.name(), d.os, d.state);
@@ -622,7 +624,12 @@ fn command(name: &str, a: &Arguments) -> Result<i32> {
     if let Some(apk) = a.get("install") {
         install(&d, apk)?;
     }
-    start(&d)?;
+    if let Err(e) = start(&d) {
+        return match no_native(&d, &e) {
+            true => runner_command(name, &Arguments { options: a.options.clone().into_iter().filter(|(k, _)| k != "install").collect(), ..a.clone() }, &d, &actions, several),
+            false => Err(e),
+        };
+    }
     match name {
         "serve" => {
             println!("SERVING device={} address={}", d.name, socket(&d.serial).display());
@@ -862,18 +869,31 @@ fn flow(a: &Arguments) -> Result<i32> {
         return Err("expect_log is not available".into());
     }
     let d = resolve(a, app["device"].as_str())?;
-    if let Some(why) = missing(&d).or_else(|| refusal(d.platform, &actions, &setup)) {
-        return Err(why);
-    }
     let keys = if d.platform == Platform::Android { ["android", "package"] } else { ["ios", "bundle_id"] };
     let other = app["bundle_id"].as_str().or(app["package"].as_str());
     let id = keys.iter().find_map(|k| app[*k].as_str()).or(other).ok_or(format!("the flow needs app.{}", keys[0]))?;
     let id = home_id(d.platform, id);
     own_home(d.platform, &mut actions);
-    if let Some(apk) = a.get("install").or(app["install_path"].as_str()) {
+    if let Some(why) = missing(&d) {
+        return Err(why);
+    }
+    // The runner takes what it can do itself (appearance, pinch, …).
+    if by_runner(&d) {
+        return runner_flow(a, &path, &spec, id, &actions, &d, false);
+    }
+    if let Some(why) = refusal(d.platform, &actions, &setup) {
+        return Err(why);
+    }
+    let install_path = a.get("install").or(app["install_path"].as_str().filter(|p| !p.is_empty()));
+    if let Some(apk) = install_path {
         install(&d, apk)?;
     }
-    start(&d)?;
+    if let Err(e) = start(&d) {
+        return match no_native(&d, &e) {
+            true => runner_flow(a, &path, &spec, id, &actions, &d, install_path.is_some()),
+            false => Err(e),
+        };
+    }
     let name = file_name(spec["name"].as_str().unwrap_or(&path.file_stem().unwrap_or_default().to_string_lossy()));
     let folder = path.parent().unwrap_or(Path::new("/"));
     let project = app["project_root"].as_str().map_or_else(|| folder.to_owned(), expanded);
@@ -947,6 +967,128 @@ fn flow(a: &Arguments) -> Result<i32> {
     Ok(i32::from(!pass))
 }
 
+// MARK: - Older iPhones
+
+/// An iPhone before iOS 26 has not got the services anytap reads and touches through: Xcode's XCUITest runner
+/// (runner.rs) takes the same command and the same JSON instead.
+fn by_runner(d: &Device) -> bool {
+    d.platform == Platform::Ios && d.sdk > 0 && d.sdk < MIN_IOS
+}
+
+/// Whether the helper failed only because the iPhone has not got those services.
+fn no_native(d: &Device, error: &str) -> bool {
+    d.platform == Platform::Ios && error.contains(crate::ios::NO_NATIVE)
+}
+
+fn no_xcode(d: &Device) -> Option<String> {
+    crate::sim::developer_dir().is_err().then(|| {
+        format!(
+            "{} has iOS {}: anytap drives iOS {MIN_IOS} and later by itself, and an older iPhone through Xcode's XCUITest, \
+             which needs Xcode on this Mac: install Xcode, or update the iPhone",
+            d.name, d.os
+        )
+    })
+}
+
+/// The steps for the runner: those for an Android phone are left out, and "on" with them.
+fn for_runner(actions: &[Value]) -> Vec<Value> {
+    let mine = actions.iter().filter(|a| a["on"].as_str().is_none_or(|on| on == "ios"));
+    mine.map(|a| {
+        let mut a = a.clone();
+        if let Some(a) = a.as_object_mut() {
+            a.remove("on");
+        }
+        a
+    })
+    .collect()
+}
+
+/// The arguments `anytap runner` takes for a command.
+fn runner_arguments(name: &str, a: &Arguments, d: &Device, actions: &[Value], several: bool) -> Result<Vec<String>> {
+    let mut args = vec![name.to_owned()];
+    if name == "do" {
+        if a.log {
+            return Err(format!("--log is not available on iOS before {MIN_IOS}: `anytap runner log start --app <id>` keeps the app's log"));
+        }
+        let steps = for_runner(actions);
+        let Some(first) = steps.first() else { return Err("no step is for an iPhone".into()) };
+        args.push(if several { json!(steps) } else { first.clone() }.to_string());
+        for key in ["app", "out", "labels", "prompt-labels"] {
+            if let Some(value) = a.get(key) {
+                args.extend([format!("--{key}"), value.to_owned()]);
+            }
+        }
+    }
+    args.extend(["--device".into(), d.serial.clone()]);
+    Ok(args)
+}
+
+fn runner_command(name: &str, a: &Arguments, d: &Device, actions: &[Value], several: bool) -> Result<i32> {
+    if name == "check" {
+        println!("device={} id={} ios={} engine=runner (XCUITest: anytap reads iOS {MIN_IOS} and later itself)", d.name, d.serial, d.os);
+        if let Some(why) = no_xcode(d) {
+            println!("CHECK missing: {why}");
+            return Ok(1);
+        }
+    } else if let Some(why) = no_xcode(d).filter(|_| !["status", "stop"].contains(&name)) {
+        return Err(why);
+    }
+    let args = runner_arguments(name, a, d, actions, several)?;
+    if let Some(apk) = a.get("install") {
+        install(d, apk)?;
+    }
+    crate::runner::main(&args)
+}
+
+/// The flow as the runner reads it: the app by `bundle_id`, its own steps, and the folders this flow's would be.
+fn runner_spec(spec: &Value, path: &Path, id: &str, actions: &[Value], installed: bool) -> Value {
+    let mut spec = spec.clone();
+    if !spec["app"].is_object() {
+        spec["app"] = json!({});
+    }
+    spec["app"]["bundle_id"] = json!(id);
+    if spec["app"]["project_root"].as_str().is_none() {
+        spec["app"]["project_root"] = json!(path.parent().unwrap_or(Path::new("/")));
+    }
+    if installed && let Some(app) = spec["app"].as_object_mut() {
+        app.remove("install_path");
+    }
+    if spec["name"].as_str().is_none_or(str::is_empty) {
+        spec["name"] = json!(path.file_stem().unwrap_or_default().to_string_lossy());
+    }
+    spec["actions"] = json!(for_runner(actions));
+    spec
+}
+
+fn runner_flow(a: &Arguments, path: &Path, spec: &Value, id: &str, actions: &[Value], d: &Device, installed: bool) -> Result<i32> {
+    if let Some(why) = no_xcode(d) {
+        return Err(why);
+    }
+    let spec = runner_spec(spec, path, id, actions, installed);
+    let dir = cache().join("runner-flows");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let copy = dir.join(format!("{}-{}.json", file_name(&d.serial), std::process::id()));
+    std::fs::write(&copy, format!("{spec:#}\n")).map_err(|e| format!("cannot write {}: {e}", copy.display()))?;
+    let project = spec["app"]["project_root"].as_str().map_or_else(|| PathBuf::from("/"), expanded);
+    let root = a.get("artifacts-root").map_or_else(|| project.join("build/anytap"), expanded);
+    let mut args = vec![copy.to_string_lossy().into_owned(), "--device".into(), d.serial.clone()];
+    args.extend(["--artifacts-root".into(), root.to_string_lossy().into_owned()]);
+    if let Some(apk) = a.get("install").filter(|_| !installed) {
+        args.extend(["--install".into(), apk.to_owned()]);
+    }
+    if let Some(session) = a.get("session") {
+        args.extend(["--session".into(), session.to_owned()]);
+    }
+    for (on, flag) in [(a.before, "--before"), (a.log, "--app-log"), (a.json, "--json")] {
+        if on {
+            args.push(flag.into());
+        }
+    }
+    let code = crate::runner::main(&args);
+    let _ = std::fs::remove_file(&copy);
+    code
+}
+
 fn timestamp() -> String {
     Command::new("date")
         .arg("+%Y%m%d-%H%M%S")
@@ -999,8 +1141,10 @@ mod tests {
         assert!(missing(&device("A", "x")).is_none());
         assert!(missing(&Device { state: "unauthorized".into(), ..device("A", "x") }).unwrap().contains("USB debugging"));
         assert!(missing(&Device { sdk: 28, ..device("A", "x") }).unwrap().contains("Android 10"));
-        let old = json!({"udid": "U", "name": "", "os": "26.1", "paired": true});
-        assert!(missing(&iphone(&old)).unwrap().contains("iOS 27"));
+        // An older iPhone goes through the runner.
+        let old = iphone(&json!({"udid": "U", "name": "", "os": "18.5", "paired": true}));
+        assert!(missing(&old).is_none() && by_runner(&old));
+        assert!(!by_runner(&iphone(&json!({"udid": "U", "os": "26.2"}))) && !by_runner(&iphone(&json!({"udid": "U"}))));
         assert!(missing(&iphone(&json!({"udid": "U", "os": "27.0", "developer_mode": false}))).unwrap().contains("Developer Mode"));
         assert!(missing(&Device { booted: false, ..device("A", "x") }).unwrap().contains("starting"));
     }
@@ -1028,6 +1172,24 @@ mod tests {
         assert!(args(&["--device"]).is_err() && args(&["--record"]).is_err());
         assert_eq!(file_name("../a"), "..-a");
         assert_eq!(link(Path::new("/nope/a b")), "file:///nope/a%20b");
+    }
+
+    #[test]
+    fn an_older_iphone_gets_the_same_command_through_the_runner() {
+        let d = iphone(&json!({"udid": "U", "name": "Old", "os": "18.5"}));
+        let steps = [json!({"type": "tap_label", "label": "A", "on": "ios"}), json!({"type": "wait", "on": "android"})];
+        let a = arguments(&["--app".into(), "com.apple.Preferences".into(), "--labels".into(), "changed".into()]).unwrap();
+        let args = runner_arguments("do", &a, &d, &steps, true).unwrap();
+        assert_eq!(args[0], "do");
+        assert_eq!(serde_json::from_str::<Value>(&args[1]).unwrap(), json!([{"type": "tap_label", "label": "A"}]));
+        assert_eq!(args[2..], ["--app", "com.apple.Preferences", "--labels", "changed", "--device", "U"]);
+        let logged = Arguments { log: true, ..Arguments::default() };
+        assert!(runner_arguments("do", &logged, &d, &steps, true).is_err());
+        assert_eq!(runner_arguments("status", &Arguments::default(), &d, &[], false).unwrap(), ["status", "--device", "U"]);
+        let spec = json!({"version": 1, "app": {"ios": "com.apple.Preferences", "install_path": "a.ipa"}, "actions": []});
+        let r = runner_spec(&spec, Path::new("/p/flows/case.json"), "com.apple.Preferences", &steps, true);
+        assert_eq!((r["app"]["bundle_id"].as_str(), r["app"]["project_root"].as_str()), (Some("com.apple.Preferences"), Some("/p/flows")));
+        assert_eq!((r["name"].as_str(), r["app"].get("install_path"), r["actions"].as_array().map(Vec::len)), (Some("case"), None, Some(1)));
     }
 
     #[test]

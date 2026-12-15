@@ -3,6 +3,11 @@
 Read this before running on a device. The flow format, selectors and timing rules are the
 ones in [simulator.md](simulator.md); only what differs on a device is listed here.
 
+An iPhone before iOS 26 needs no `runner` in the command: `anytap <flow.json>`, `anytap do …`,
+`check`, `serve`, `status`, `stop` and `lock` hand it to the runner by themselves (`--log` becomes `--app-log`;
+`do --log` is refused: use `runner log`). Call `anytap runner` directly for what only it has
+(recording, appearance, content size, conditions, logs).
+
 New iPhone, or a run that fails before any step: `anytap runner check --device <udid|name>`
 lists pairing, connection, Developer Mode, the Xcode and signing profile it will use, and the
 fix for each gap ([../../../SETUP.md](../../../SETUP.md) has the whole setup).

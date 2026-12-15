@@ -13,8 +13,10 @@ is `bin/anytap` of this plugin, two folders above this file's folder: call it by
 | Test on | Use |
 |---|---|
 | iPhone, iOS 27 or later, USB | `anytap` (below) |
+| iPhone, iOS 26, USB | `anytap` (below), through accessibility: no touch, see "iOS 26" below |
 | Android 10 or later, phone or emulator | `anytap` (below); read [references/android.md](references/android.md) |
-| iPhone before iOS 27, or a step or video the engine refuses | `anytap runner` (Xcode): [references/runner.md](references/runner.md) |
+| iPhone before iOS 26 | `anytap` takes it to `anytap runner` by itself (Xcode): same command and JSON |
+| A step or video the engine refuses | `anytap runner` (Xcode): [references/runner.md](references/runner.md) |
 | A booted iOS Simulator | `anytap … --device <its id>` (below; needs Xcode). It reads no text inside web pages |
 | A Simulator turned sideways, recorded or with more than one display (iPhone Duo), pinch, dark mode | `anytap simulator` (Xcode): [references/simulator.md](references/simulator.md) |
 | CarPlay | `anytap carplay` (Xcode): [references/carplay.md](references/carplay.md) |
@@ -88,3 +90,21 @@ A flow that passes in a git checkout is filed by itself in `~/Desktop/<project> 
 sheet; the ticket is the branch's `ABC-12`. `--before` files a run that failed at its outcome: the bug. Give it
 words with `"evidence": {"ticket", "label", "caption", "case", "shots": ["name"]}`; `"evidence": false` turns it
 off. To change a sheet, edit `source/sheet.json` there and run `anytap evidence <it>`.
+
+## iOS 26 and older iPhones
+
+iOS 26 gives anytap the screen's elements and screenshots, but takes no touch or key from a Mac (Apple: "Remote
+control requires iOS 27.0 or later"). anytap then acts through accessibility, on elements only:
+
+- `tap_label`, `tap_first`, `tap` with a selector, `tap_alert`, `set_switch`: the element is pressed.
+  `tap_point` presses the smallest element at that point.
+- `swipe`, `scroll_to`, `pull_to_refresh`: the list under the swipe moves a page. `back` works.
+- `type_text` and `clear_text`: the field's text is set (the field must have the keyboard: tap it first, or
+  give a selector). `long_press` opens the element's context menu.
+- Not available, with an error that says so: `double_tap`, `press_button` (Home, Lock, volume), `press_key`,
+  `key_combo`, `dismiss_keyboard` without a `button`, held drags, `lock`. Use `anytap runner` for those.
+
+A view that reacts only to a touch, not to accessibility, does not answer a press: check the screen after it.
+An iPhone before iOS 26 (or one that offers no accessibility service) goes through `anytap runner` without being
+asked when Xcode is on the Mac: same commands, same flow JSON; `anytap devices` shows `engine=runner`. Without
+Xcode, anytap says so.

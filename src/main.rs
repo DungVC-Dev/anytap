@@ -1,4 +1,4 @@
-//! `anytap`: UI tests on iPhones (iOS 27 or later, over USB) and Android phones and emulators (over adb), with
+//! `anytap`: UI tests on iPhones (iOS 26 or later over USB; older ones through the runner, with Xcode) and Android phones and emulators (over adb), with
 //! nothing built, signed or installed on them. `anytap help` lists the commands (cli.rs).
 //!
 //! `anytap serve --udid <id> --socket <path>` is the helper the commands start for each phone: it answers one

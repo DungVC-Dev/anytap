@@ -17,6 +17,74 @@ const HID_STALE: Duration = Duration::from_secs(120);
 /// axauditd is ended at most once in this long: a phone it does not help is reported, not hammered.
 const AX_RESTART_EVERY: Duration = Duration::from_secs(60);
 
+/// The first iOS whose iPhones offer the accessibility service anytap reads the screen through (remoteAXService, the
+/// one Xcode's Device Hub reads; seen on iOS 26.2). iOS 17 to 25 go through the XCUITest runner (runner.rs), when
+/// Xcode is on the Mac.
+pub const NATIVE_IOS: u32 = 26;
+/// The first iOS that takes touches and keys from a Mac (CoreDevice's HID services). The developer disk image lists
+/// them for iOS 26 too, which refuses them: «Remote control requires iOS 27.0 or later on this device» (error 9021).
+pub const TOUCH_IOS: u32 = 27;
+/// How the helper says the iPhone has not got the accessibility service; the command then uses the runner.
+pub const NO_NATIVE: &str = "no accessibility service";
+
+/// Whether the iPhone offers what anytap reads the screen through.
+fn native(tunnel: &Tunnel) -> bool {
+    tunnel.ax_supported()
+}
+
+/// The accessibility actions (AXPTranslatorRequest's `actionType`, as macOS's AccessibilityPlatformTranslation
+/// names them) and the request that performs one, or sets an attribute.
+mod axp {
+    pub const ESCAPE: i64 = 2;
+    pub const PRESS: i64 = 5;
+    pub const SCROLL_DOWN_BY_PAGE: i64 = 6;
+    pub const SCROLL_LEFT_BY_PAGE: i64 = 7;
+    pub const SCROLL_RIGHT_BY_PAGE: i64 = 8;
+    pub const SCROLL_UP_BY_PAGE: i64 = 12;
+    pub const SHOW_CONTEXT_MENU: i64 = 13;
+    pub const ACTION_REQUEST: i64 = 7;
+    pub const SET_ATTRIBUTE: i64 = 8;
+    pub const VALUE: i64 = 53;
+}
+
+/// What "this needs touch" says on iOS 26.
+fn untouchable(what: &str) -> String {
+    note_failure();
+    format!(
+        "{what} is not available on iOS before {TOUCH_IOS}: anytap acts there through accessibility (tap, scroll, \
+         type, back, long press); `anytap runner` (Xcode) does the rest"
+    )
+}
+
+/// An element of the last read, where it is on the screen, for acting on it without touch.
+#[derive(Clone)]
+struct Target {
+    object: ictl_ax::ObjectRef,
+    frame: Frame,
+    xc_type: i64,
+    value: String,
+    placeholder: String,
+    focused: bool,
+}
+
+impl Target {
+    /// XCUIElementType: a search field, text field, secure text field or text view.
+    fn text_field(&self) -> bool {
+        matches!(self.xc_type, 45 | 49 | 50 | 51)
+    }
+
+    /// What it holds: nothing when it shows its placeholder.
+    fn text(&self) -> &str {
+        if self.value == self.placeholder { "" } else { &self.value }
+    }
+}
+
+/// The smallest element at `p`.
+fn target_at(targets: &[Target], (x, y): (f64, f64)) -> Option<&Target> {
+    let inside = |f: &Frame| x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
+    targets.iter().filter(|t| inside(&t.frame)).min_by(|a, b| (a.frame.w * a.frame.h).total_cmp(&(b.frame.w * b.frame.h)))
+}
+
 pub struct Iphone {
     device: Device,
     tunnel: Option<Tunnel>,
@@ -28,6 +96,13 @@ pub struct Iphone {
     log: Option<std::path::PathBuf>,
     /// What copies the app's output to `log`.
     logging: Vec<tokio::task::JoinHandle<()>>,
+    /// iOS 26: no touch, only accessibility actions on the elements of the last read.
+    touchless: bool,
+    targets: Vec<Target>,
+    /// The field last pressed, which has the keyboard when the read does not say.
+    field: Option<Target>,
+    /// Command-A came: the next delete empties the field.
+    selected_all: bool,
 }
 
 /// What went wrong, and what to do about it.
@@ -53,20 +128,22 @@ impl Iphone {
             woken: None,
             log: None,
             logging: Vec::new(),
+            touchless: false,
+            targets: Vec::new(),
+            field: None,
+            selected_all: false,
         };
-        if !phone.tunnel().await?.ax_supported() {
-            let info = phone.device.info().await.map_err(|e| explain(&e))?;
-            if info.major_version() >= 27 {
+        let info = phone.device.info().await.map_err(|e| explain(&e))?;
+        phone.touchless = (1..TOUCH_IOS).contains(&info.major_version());
+        if !native(phone.tunnel().await?) {
+            if info.major_version() >= NATIVE_IOS {
                 phone.mount().await?;
-                if phone.tunnel().await?.ax_supported() {
+                if native(phone.tunnel().await?) {
                     return Ok(phone);
                 }
             }
             phone.close().await;
-            return Err(format!(
-                "iOS {} is too old: anytap needs iOS 27 or later",
-                info.product_version
-            ));
+            return Err(format!("{NO_NATIVE} on iOS {}", info.product_version));
         }
         Ok(phone)
     }
@@ -162,6 +239,9 @@ impl Iphone {
 
     /// The touch session shows the screen to this Mac, and an iPhone does not turn off a screen that is shown.
     pub async fn keep_awake(&mut self) {
+        if self.touchless {
+            return;
+        }
         if self.woken.is_none_or(|t| t.elapsed() > WAKE_EVERY) {
             self.woken = Some(Instant::now());
             let _ = self.hid().await;
@@ -208,6 +288,26 @@ impl Iphone {
                 .collect();
         }
         let web = pids.into_iter().filter(|p| self.web.get(p) == Some(&true)).collect();
+        if self.touchless {
+            let places = ictl_ax::node::placed(&s.app, &web);
+            let app = s.app.iter().zip(places);
+            let overlays = s.overlays.iter().map(|e| (e, e.frame));
+            self.targets = app
+                .chain(overlays)
+                .filter(|(e, _)| e.is_element || e.parent.is_none())
+                .filter_map(|(e, place)| {
+                    let (x, y, w, h) = place?;
+                    Some(Target {
+                        object: e.object?,
+                        frame: Frame { x, y, w, h },
+                        xc_type: e.xc_type,
+                        value: e.value.clone(),
+                        placeholder: e.placeholder.clone(),
+                        focused: e.focused,
+                    })
+                })
+                .collect();
+        }
         let mut screen = Screen::new(&s.app, &s.overlays, &web, s.springboard_front);
         // A locked iPhone reads as the app's element alone.
         screen.complete = s.app_complete && s.overlays_complete && s.app.len() > 1;
@@ -250,12 +350,67 @@ impl Iphone {
         Ok(())
     }
 
+    /// iOS 26: performs `action` on the element at `p` in the last read.
+    async fn act(&mut self, p: (f64, f64), action: i64) -> Result<()> {
+        if self.targets.is_empty() {
+            self.read().await?;
+        }
+        let t = target_at(&self.targets, p).cloned().ok_or_else(|| {
+            note_failure();
+            format!("nothing at ({:.0}, {:.0}) to act on: without touch anytap acts only on elements", p.0, p.1)
+        })?;
+        self.perform(&t, action).await?;
+        if action == axp::PRESS && t.text_field() {
+            self.field = Some(t);
+        }
+        // What the screen shows now is another read's.
+        self.targets.clear();
+        Ok(())
+    }
+
+    async fn perform(&mut self, t: &Target, action: i64) -> Result<()> {
+        let ax = self.tunnel().await?.ax().await.map_err(|e| explain(&e))?;
+        let r = ax.action_request(axp::ACTION_REQUEST, 0, action, Some(t.object), &[]).await;
+        r.map(|_| ()).map_err(|e| {
+            note_failure();
+            format!("the accessibility action failed: {e}")
+        })
+    }
+
+    /// iOS 26: the field with the keyboard: the focused one, or the one last pressed.
+    async fn focused_field(&mut self) -> Result<Target> {
+        self.read().await?;
+        let focused = self.targets.iter().find(|t| t.focused && t.text_field()).cloned();
+        let pressed = self.field.as_ref().and_then(|f| self.targets.iter().find(|t| t.object == f.object).cloned());
+        focused.or(pressed).ok_or_else(|| {
+            note_failure();
+            "no text field has the keyboard: tap one first".into()
+        })
+    }
+
+    async fn set_text(&mut self, t: &Target, text: &str) -> Result<()> {
+        let ax = self.tunnel().await?.ax().await.map_err(|e| explain(&e))?;
+        let value = [("value", ictl_ax::archive::Param::Str(text.to_owned()))];
+        let r = ax.action_request(axp::SET_ATTRIBUTE, axp::VALUE, 0, Some(t.object), &value).await;
+        self.targets.clear();
+        r.map(|_| ()).map_err(|e| {
+            note_failure();
+            format!("the text could not be set: {e}")
+        })
+    }
+
     pub async fn tap(&mut self, (x, y): (f64, f64)) -> Result<()> {
+        if self.touchless {
+            return self.act((x, y), axp::PRESS).await;
+        }
         let r = self.hid().await?.tap(x, y).await;
         self.touched(r).await
     }
 
     pub async fn double_tap(&mut self, (x, y): (f64, f64)) -> Result<()> {
+        if self.touchless {
+            return Err(untouchable("double_tap"));
+        }
         let h = self.hid().await?;
         let mut r = h.tap(x, y).await;
         if r.is_ok() {
@@ -266,17 +421,66 @@ impl Iphone {
     }
 
     pub async fn long_press(&mut self, (x, y): (f64, f64), seconds: f64) -> Result<()> {
+        if self.touchless {
+            // An element's context menu: what a long press shows.
+            return self.act((x, y), axp::SHOW_CONTEXT_MENU).await;
+        }
         let r = self.hid().await?.long_press(x, y, seconds).await;
         self.touched(r).await
     }
 
     pub async fn drag(&mut self, from: (f64, f64), to: (f64, f64), hold: f64, seconds: f64) -> Result<()> {
+        if self.touchless {
+            return self.scroll(from, to, hold).await;
+        }
         let h = self.hid().await?;
         let r = if hold > 0.0 { h.held_drag(from, to, hold, seconds).await } else { h.drag(from, to, seconds).await };
         self.touched(r).await
     }
 
+    /// iOS 26: a swipe as the page scroll it means (the list under `from` moves a page), or Back for a swipe from
+    /// the left edge.
+    async fn scroll(&mut self, from: (f64, f64), to: (f64, f64), hold: f64) -> Result<()> {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        if hold > 0.0 {
+            return Err(untouchable("a held drag"));
+        }
+        let action = if dx.abs() > dy.abs() {
+            if from.0 < 30.0 && dx > 0.0 {
+                axp::ESCAPE
+            } else if dx < 0.0 {
+                axp::SCROLL_RIGHT_BY_PAGE
+            } else {
+                axp::SCROLL_LEFT_BY_PAGE
+            }
+        } else if dy < 0.0 {
+            axp::SCROLL_DOWN_BY_PAGE
+        } else {
+            axp::SCROLL_UP_BY_PAGE
+        };
+        if action != axp::ESCAPE {
+            return self.act(from, action).await;
+        }
+        // Back: the escape of what is on screen, which a navigation bar's back button answers. A screen still
+        // sliding in takes none (measured on iOS 26.2).
+        sleep(Duration::from_millis(500)).await;
+        self.read().await?;
+        if self.targets.is_empty() {
+            self.read().await?;
+        }
+        let first = self.targets.iter().skip(1).find(|t| t.frame.y < 140.0).or(self.targets.first()).cloned();
+        let t = first.ok_or_else(|| untouchable("back on an empty screen"))?;
+        self.perform(&t, action).await?;
+        self.targets.clear();
+        Ok(())
+    }
+
     pub async fn type_text(&mut self, text: &str) -> Result<()> {
+        if self.touchless {
+            let field = self.focused_field().await?;
+            let typed = format!("{}{text}", field.text());
+            return self.set_text(&field, &typed).await;
+        }
         if let Some(c) = text.chars().find(|c| ascii_to_usage(*c).is_none()) {
             return Err(format!("'{c}' cannot be typed on an iPhone yet: only what a US keyboard has"));
         }
@@ -337,11 +541,41 @@ impl Iphone {
     }
 
     pub async fn key(&mut self, usage: u64, modifiers: &[u64]) -> Result<()> {
+        if self.touchless {
+            return self.touchless_key(usage, modifiers).await;
+        }
         let r = self.hid().await?.key(usage, modifiers).await;
         self.touched(r).await
     }
 
+    /// iOS 26: Command-A and Delete on the field with the keyboard (what clearing a field sends); no other key.
+    async fn touchless_key(&mut self, usage: u64, modifiers: &[u64]) -> Result<()> {
+        const DELETE: u64 = 0x2A;
+        const A: u64 = 0x04;
+        const COMMAND: u64 = 0xE3;
+        match (usage, modifiers) {
+            (A, [COMMAND]) => {
+                self.selected_all = true;
+                Ok(())
+            }
+            (DELETE, []) => {
+                let field = self.focused_field().await?;
+                let mut text = field.text().to_owned();
+                if std::mem::take(&mut self.selected_all) {
+                    text.clear();
+                } else {
+                    text.pop();
+                }
+                self.set_text(&field, &text).await
+            }
+            _ => Err(untouchable("a key")),
+        }
+    }
+
     pub async fn press(&mut self, button: Button) -> Result<()> {
+        if self.touchless {
+            return Err(untouchable(&format!("the {button:?} button")));
+        }
         let r = self.hid().await?.press(button).await;
         self.touched(r).await
     }
@@ -453,4 +687,24 @@ pub async fn list() -> Result<Vec<serde_json::Value>> {
             "model": info.product_type, "paired": paired, "developer_mode": developer_mode}));
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(id: u64, (x, y, w, h): (f64, f64, f64, f64), xc_type: i64) -> Target {
+        let object = ictl_ax::ObjectRef { pid: 1, id, is_app: false };
+        Target { object, frame: Frame { x, y, w, h }, xc_type, value: "Search".into(), placeholder: "Search".into(), focused: false }
+    }
+
+    #[test]
+    fn without_touch_the_smallest_element_at_a_point_is_acted_on() {
+        let all = [target(1, (0.0, 0.0, 393.0, 852.0), 1), target(2, (16.0, 700.0, 361.0, 54.0), 9), target(3, (300.0, 710.0, 20.0, 20.0), 9)];
+        assert_eq!(target_at(&all, (100.0, 720.0)).map(|t| t.object.id), Some(2));
+        assert_eq!(target_at(&all, (310.0, 720.0)).map(|t| t.object.id), Some(3));
+        assert!(target_at(&all, (500.0, 10.0)).is_none());
+        let field = target(4, (0.0, 0.0, 1.0, 1.0), 45);
+        assert!(field.text_field() && field.text().is_empty() && !all[1].text_field());
+    }
 }
