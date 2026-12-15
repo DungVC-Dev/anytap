@@ -91,6 +91,16 @@ sheet; the ticket is the branch's `ABC-12`. `--before` files a run that failed a
 words with `"evidence": {"ticket", "label", "caption", "case", "shots": ["name"]}`; `"evidence": false` turns it
 off. To change a sheet, edit `source/sheet.json` there and run `anytap evidence <it>`.
 
+## What only `anytap runner` does
+
+On an iPhone, without Xcode, anytap refuses these steps on every iOS ("'…' is not available"); `anytap runner`
+(Xcode) does them: `orientation`, `pinch`, `two_finger_tap`, `two_finger_drag`, `set_slider`, `set_picker`,
+`set_clipboard`, `assert_clipboard`, `set_location`, `set_permission`, `set_appearance`, `push_notification`,
+`shake`, `siri`, `lock` as a step (the `anytap lock` command works). `press_key` takes only delete, down,
+escape, left, return, right, space and tab. A flow that needs any of them: run it with `anytap runner` from the
+start. Speed, same Settings flows, warm: anytap 4.7–6.2 s against the runner's 7.6–11.9 s on iOS 26, and about a
+quarter faster on iOS 27.
+
 ## iOS 26 and older iPhones
 
 iOS 26 gives anytap the screen's elements and screenshots, but takes no touch or key from a Mac (Apple: "Remote
