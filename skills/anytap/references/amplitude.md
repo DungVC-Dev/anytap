@@ -23,6 +23,24 @@ build prints no events; say that instead of reporting them all missing.
 
 Before the first run of a task that could fire events, ask once whether to check them, unless the user already said.
 
+## Only the plan, no source, no Xcode
+
+A build from TestFlight, the App Store or an APK prints no events, so `code`, `key` and `match` have nothing to read:
+what arrived in Amplitude is the only evidence. Before any run, ask in one message for what is missing:
+
+1. The app installed on the phone (or the .ipa/.apk), and the account to sign in with, if one is needed.
+2. Amplitude's MCP server connected in this agent, with read access. If its tools are not there, ask the user to
+   add it and sign in; until then nothing can be checked.
+3. The project that build sends to (dev or staging). Never a Production project.
+4. How to find the test phone in Amplitude: the test account's user ID, or the device ID (an app's debug menu often
+   shows it). Without one, match by time and device model, and say that another tester in the same minutes can
+   mix in.
+
+Then: `plan`, one flow per journey on the phone, wait about a minute, and query the events of that user or device
+since the flow started. Report as below. Not testable this way: why an event did not fire (no source), and events
+the phone cannot cause. Never capture traffic with a proxy: it needs a certificate and network settings on the
+phone.
+
 - With Amplitude's MCP tools, confirm what arrived. **Read only**: never create, change, delete or share anything,
   even when the plan and Amplitude disagree. Never query a Production project.
 - Never tap buy, subscribe or restore. Backend events, real sign-in and purchases cannot be tested here: say so.
