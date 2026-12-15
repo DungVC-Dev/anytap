@@ -68,6 +68,7 @@ objc2 = { version = "0.6.5", features = ["exception"] }
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "NSURL", "NSValue", "objc2-core-foundation"] }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
+flate2 = "1.1"
 
 [patch.crates-io]
 # The fixed cryptexd install isn't in a released idevice yet.

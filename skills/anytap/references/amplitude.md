@@ -9,7 +9,7 @@ Work in a scratch folder.
 3. `anytap amplitude key <built .app> --project <repo>` (iPhone). Exit 2: the build sends to **production**. Stop and
    tell the user. `KEY unknown`: ask. On Android, ask which project the build sends to.
 4. Run one flow per journey with `--log` (`anytap simulator` and `anytap runner`: `--app-log`).
-5. `anytap amplitude match events.json <run folder> --expect journey.json --out report.md`, where journey.json is
+5. `anytap amplitude match events.json <run folder or .har> --expect journey.json --out report.md`, where journey.json is
    `[{"event": "Home Viewed", "params": {"source": "tab"}, "once": true}]`. With `-` instead of events.json it lists
    what fired.
 
@@ -43,9 +43,11 @@ what arrived in Amplitude is the only evidence. Before any run, ask in one messa
 
 Then: `plan`, one flow per journey on the phone, and read what was sent:
 - MCP: wait about a minute, then query the events of that user or device since the flow started.
-- Proxy: the requests to `api2.amplitude.com` (or `api.eu.amplitude.com`, a custom server URL if the app sets one);
-  each body holds `events[]` with `event_type` and `event_properties`. An app that pins its certificates sends
-  nothing through the proxy: say so and use MCP.
+- Proxy: ask the user to export the session as HAR (Charles, Proxyman, mitmproxy, a browser), one file per
+  journey, then `anytap amplitude match events.json journey.har --expect journey.json --who <user or device id>`.
+  It finds Amplitude's requests by their body, so a custom server URL works too; base64 and gzip bodies are read.
+  `captured=0` with "N Amplitude requests": another `--who`. An app that pins its certificates sends nothing
+  through the proxy: say so and use MCP.
 - Both: judge the app on the proxy, then confirm with MCP. Sent but not in Amplitude: blocked or filtered events,
   a transformation, or another project; report it as Amplitude's setup, not the app's fault. In Amplitude but
   changed (name, properties): the same.

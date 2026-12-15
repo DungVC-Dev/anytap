@@ -14,7 +14,7 @@ use crate::phone::Result;
 const USAGE: &str = "usage: anytap amplitude plan <plan.xlsx> [--sheet <name>] [--out events.json]
        anytap amplitude code <events.json> <source folder> [--out static.json]
        anytap amplitude key <built .app> --project <folder> [--key-name AMPLITUDE_API_KEY]
-       anytap amplitude match <events.json|-> <run folder or log>… [--expect <expect.json>] [--line <regex>] [--out report.md]";
+       anytap amplitude match <events.json|-> <run folder, log or .har>… [--expect <expect.json>] [--line <regex>] [--who <user or device id>] [--out report.md]";
 const HEADERS: [(&str, &str); 6] = [
     ("category", "category"),
     ("event name (display)", "name"),
@@ -46,7 +46,7 @@ pub fn run(args: &[String]) -> Result<i32> {
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         match a.strip_prefix("--") {
-            Some(name @ ("sheet" | "out" | "project" | "key-name" | "expect" | "line")) => {
+            Some(name @ ("sheet" | "out" | "project" | "key-name" | "expect" | "line" | "who")) => {
                 options.insert(name, rest.next().ok_or(format!("{a} needs a value"))?);
             }
             Some(_) => return Err(USAGE.into()),
@@ -62,7 +62,8 @@ pub fn run(args: &[String]) -> Result<i32> {
             key(Path::new(app), Path::new(project), options.get("key-name").copied().unwrap_or("AMPLITUDE_API_KEY"))
         }
         ["match", events, logs @ ..] if !logs.is_empty() => {
-            compare(events, logs, options.get("expect").copied(), options.get("line").copied().unwrap_or(LINE), &out("tracking-report.md"))
+            let line = options.get("line").copied().unwrap_or(LINE);
+            compare(events, logs, options.get("expect").copied(), line, options.get("who").copied(), &out("tracking-report.md"))
         }
         _ => Err(USAGE.into()),
     }
@@ -472,6 +473,89 @@ fn fired(text: &str, line: &Regex, into: &mut Fired) {
     }
 }
 
+/// `%41` and `+` of a form field.
+fn form_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => match std::str::from_utf8(bytes.get(i + 1..i + 3).unwrap_or_default()).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                Some(b) => {
+                    out.push(b);
+                    i += 2;
+                }
+                None => out.push(b'%'),
+            },
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A request body as text: a proxy may keep it base64, and gzipped.
+fn body_text(post: &Value) -> Option<String> {
+    let text = post["text"].as_str()?;
+    let bytes = if post["encoding"] == "base64" {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(text.trim()).ok()?
+    } else {
+        text.as_bytes().to_vec()
+    };
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut plain = String::new();
+        flate2::read::GzDecoder::new(bytes.as_slice()).read_to_string(&mut plain).ok()?;
+        return Some(plain);
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Amplitude's events in one request body: JSON `{"events": […]}` (HTTP API v2, batch) or a form whose `e` is
+/// the JSON list (older SDKs).
+fn sent_events(post: &Value) -> Vec<Value> {
+    let form = |text: &str| -> Option<Value> {
+        let e = text.split('&').find_map(|p| p.strip_prefix("e="))?;
+        serde_json::from_str(&form_decoded(e)).ok()
+    };
+    let parsed = body_text(post).and_then(|t| serde_json::from_str::<Value>(&t).ok().or_else(|| form(&t)));
+    let from_params = || {
+        let e = post["params"].as_array()?.iter().find(|p| p["name"] == "e")?;
+        serde_json::from_str(&form_decoded(e["value"].as_str()?)).ok()
+    };
+    let list = match parsed.or_else(from_params) {
+        Some(Value::Object(mut o)) => o.remove("events").unwrap_or_default(),
+        Some(v @ Value::Array(_)) => v,
+        _ => Value::Null,
+    };
+    list.as_array().into_iter().flatten().filter(|e| e["event_type"].is_string()).cloned().collect()
+}
+
+/// The Amplitude events a proxy recorded (HAR), whatever the server's address; `who` keeps one user or device id.
+fn har_fired(text: &str, path: &Path, who: Option<&str>, into: &mut Fired) -> Result<usize> {
+    let har: Value = serde_json::from_str(text).map_err(|e| format!("{} is not a HAR file: {e}", path.display()))?;
+    let entries = har["log"]["entries"].as_array().ok_or(format!("{} is not a HAR file: no log.entries", path.display()))?;
+    let mut requests = 0;
+    for entry in entries {
+        let events = sent_events(&entry["request"]["postData"]);
+        requests += usize::from(!events.is_empty());
+        for e in events {
+            let id = |k: &str| e[k].as_str().map(str::to_owned);
+            if who.is_some_and(|w| id("user_id").as_deref() != Some(w) && id("device_id").as_deref() != Some(w)) {
+                continue;
+            }
+            let event = e["event_type"].as_str().unwrap_or_default().to_owned();
+            let sent = e["event_properties"].as_object().cloned().unwrap_or_default();
+            match into.iter_mut().find(|(n, _)| *n == event) {
+                Some((_, hits)) => hits.push(sent),
+                None => into.push((event, vec![sent])),
+            }
+        }
+    }
+    Ok(requests)
+}
+
 struct Row {
     event: String,
     status: &'static str,
@@ -531,7 +615,7 @@ fn verdicts(plan: &Value, fired: &Fired, expect: Option<&Value>) -> Vec<Row> {
     rows
 }
 
-fn compare(events: &str, logs: &[&str], expect: Option<&str>, line: &str, out: &Path) -> Result<i32> {
+fn compare(events: &str, logs: &[&str], expect: Option<&str>, line: &str, who: Option<&str>, out: &Path) -> Result<i32> {
     if events == "-" && expect.is_some() {
         return Err("--expect needs a plan (events.json), not -".into());
     }
@@ -540,20 +624,30 @@ fn compare(events: &str, logs: &[&str], expect: Option<&str>, line: &str, out: &
         return Err("--line needs a group (?P<event>…), and may have (?P<params>…)".into());
     }
     let mut found = Fired::new();
+    let mut requests = 0;
     for path in logs.iter().map(Path::new) {
         let mut paths = Vec::new();
         if path.is_dir() {
-            files(path, &["log"], &mut paths);
+            files(path, &["log", "har"], &mut paths);
         } else {
             paths.push(path.to_owned());
         }
         for p in paths {
-            fired(&read(&p)?, &line, &mut found);
+            let text = read(&p)?;
+            if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("har")) {
+                requests += har_fired(&text, &p, who, &mut found)?;
+            } else {
+                fired(&text, &line, &mut found);
+            }
         }
     }
     let captured: usize = found.iter().map(|(_, h)| h.len()).sum();
     if captured == 0 {
-        println!("MATCH captured=0: no tracking lines; run the flow with --log, check that the build prints them, or give their shape with --line");
+        if requests > 0 {
+            println!("MATCH captured=0: the HAR has {requests} Amplitude requests, none from --who {}", who.unwrap_or("-"));
+        } else {
+            println!("MATCH captured=0: no tracking lines and no Amplitude requests; run the flow with --log, check that the build prints them, give their shape with --line, or record the phone's traffic as HAR");
+        }
         return Ok(1);
     }
     if events == "-" {
@@ -644,5 +738,35 @@ mod tests {
         let expect = json!([{"event": "A", "params": {"k": 1}}, {"event": "A", "params": {"k": 2}}, {"event": "B", "once": true}, {"event": "C"}, {"event": "D"}]);
         let statuses: Vec<_> = verdicts(&plan, &got, Some(&expect)).iter().map(|r| r.status).collect();
         assert_eq!(statuses, ["PASS", "FAIL", "DUPLICATE", "MISSING", "FAIL", "UNPLANNED"]);
+    }
+
+    #[test]
+    fn a_proxy_s_har_gives_the_events_the_app_sent() {
+        use base64::Engine;
+        use std::io::Write;
+        let v2 = json!({"api_key": "k", "events": [
+            {"event_type": "Home Viewed", "user_id": "u1", "event_properties": {"plan": "pro"}},
+            {"event_type": "Paywall Shown", "device_id": "d2", "event_properties": {"from": "home"}}]});
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(v2.to_string().as_bytes()).unwrap();
+        let zipped = base64::engine::general_purpose::STANDARD.encode(gz.finish().unwrap());
+        let old = format!("client=x&e={}&v=2", "%5B%7B%22event_type%22%3A%22Old+SDK%22%2C%22user_id%22%3A%22u1%22%7D%5D");
+        let har = json!({"log": {"entries": [
+            {"request": {"url": "https://api2.amplitude.com/2/httpapi", "postData": {"text": v2.to_string()}}},
+            {"request": {"url": "https://tracking.example.com/batch", "postData": {"text": zipped, "encoding": "base64"}}},
+            {"request": {"url": "https://api2.amplitude.com/", "postData": {"text": old}}},
+            {"request": {"url": "https://example.com/other", "postData": {"text": "{\"events\": [{\"name\": \"x\"}]}"}}},
+            {"request": {"url": "https://example.com/get"}}]}}).to_string();
+        let mut all = Fired::new();
+        assert_eq!(har_fired(&har, Path::new("a.har"), None, &mut all), Ok(3));
+        let names: Vec<_> = all.iter().map(|(n, h)| (n.as_str(), h.len())).collect();
+        assert_eq!(names, [("Home Viewed", 2), ("Paywall Shown", 2), ("Old SDK", 1)]);
+        assert_eq!(json!(all[0].1[0]), json!({"plan": "pro"}));
+        let mut mine = Fired::new();
+        har_fired(&har, Path::new("a.har"), Some("u1"), &mut mine).unwrap();
+        let names: Vec<_> = mine.iter().map(|(n, h)| (n.as_str(), h.len())).collect();
+        assert_eq!(names, [("Home Viewed", 2), ("Old SDK", 1)]);
+        assert!(har_fired("{}", Path::new("b.har"), None, &mut mine).unwrap_err().contains("no log.entries"));
+        assert_eq!(form_decoded("a%20b+c%zz%4"), "a b c%zz%4");
     }
 }

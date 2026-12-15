@@ -49,6 +49,7 @@ dependencies = [
  "ab_glyph",
  "base64 0.23.1",
  "block2",
+ "flate2",
  "ictl-ax",
  "ictl-device",
  "ictl-l10n",
