@@ -29,7 +29,8 @@ A build from TestFlight, the App Store or an APK prints no events, so `code`, `k
 what arrived in Amplitude is the only evidence. Before any run, ask in one message for what is missing:
 
 1. The app installed on the phone (or the .ipa/.apk), and the account to sign in with, if one is needed.
-2. One way to see the events; offer both, the user picks:
+2. A way to see the events. Both is best: the proxy shows what the app sent, MCP what Amplitude kept, so a
+   difference tells whose fault it is. Offer both; one alone is enough to start:
    - Amplitude's MCP server connected in this agent, with read access. If its tools are not there, ask the user to
      add it and sign in.
    - Or a proxy on this Mac (mitmproxy, Charles, Proxyman) that the phone goes through, with its certificate
@@ -45,6 +46,9 @@ Then: `plan`, one flow per journey on the phone, and read what was sent:
 - Proxy: the requests to `api2.amplitude.com` (or `api.eu.amplitude.com`, a custom server URL if the app sets one);
   each body holds `events[]` with `event_type` and `event_properties`. An app that pins its certificates sends
   nothing through the proxy: say so and use MCP.
+- Both: judge the app on the proxy, then confirm with MCP. Sent but not in Amplitude: blocked or filtered events,
+  a transformation, or another project; report it as Amplitude's setup, not the app's fault. In Amplitude but
+  changed (name, properties): the same.
 
 Report as below. Not testable this way: why an event did not fire (no source), and events the phone cannot cause.
 The project rule still holds: a build that sends to Production is not tested.
