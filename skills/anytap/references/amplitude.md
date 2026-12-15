@@ -29,17 +29,25 @@ A build from TestFlight, the App Store or an APK prints no events, so `code`, `k
 what arrived in Amplitude is the only evidence. Before any run, ask in one message for what is missing:
 
 1. The app installed on the phone (or the .ipa/.apk), and the account to sign in with, if one is needed.
-2. Amplitude's MCP server connected in this agent, with read access. If its tools are not there, ask the user to
-   add it and sign in; until then nothing can be checked.
+2. One way to see the events; offer both, the user picks:
+   - Amplitude's MCP server connected in this agent, with read access. If its tools are not there, ask the user to
+     add it and sign in.
+   - Or a proxy on this Mac (mitmproxy, Charles, Proxyman) that the phone goes through, with its certificate
+     trusted on the phone. The user sets the phone up (Wi-Fi proxy, certificate) and undoes it after; never change
+     those settings yourself. It shows each event the moment it is sent, with no wait.
 3. The project that build sends to (dev or staging). Never a Production project.
 4. How to find the test phone in Amplitude: the test account's user ID, or the device ID (an app's debug menu often
    shows it). Without one, match by time and device model, and say that another tester in the same minutes can
    mix in.
 
-Then: `plan`, one flow per journey on the phone, wait about a minute, and query the events of that user or device
-since the flow started. Report as below. Not testable this way: why an event did not fire (no source), and events
-the phone cannot cause. Never capture traffic with a proxy: it needs a certificate and network settings on the
-phone.
+Then: `plan`, one flow per journey on the phone, and read what was sent:
+- MCP: wait about a minute, then query the events of that user or device since the flow started.
+- Proxy: the requests to `api2.amplitude.com` (or `api.eu.amplitude.com`, a custom server URL if the app sets one);
+  each body holds `events[]` with `event_type` and `event_properties`. An app that pins its certificates sends
+  nothing through the proxy: say so and use MCP.
+
+Report as below. Not testable this way: why an event did not fire (no source), and events the phone cannot cause.
+The project rule still holds: a build that sends to Production is not tested.
 
 - With Amplitude's MCP tools, confirm what arrived. **Read only**: never create, change, delete or share anything,
   even when the plan and Amplitude disagree. Never query a Production project.
