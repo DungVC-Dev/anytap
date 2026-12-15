@@ -13,6 +13,7 @@
 
 pub mod apps;
 pub mod ax;
+pub mod controls;
 mod coredevice;
 pub mod ddi;
 pub mod hid;
@@ -485,6 +486,7 @@ impl Device {
                 springboard: None,
                 springboard_app: None,
                 screenshots: None,
+                location: None,
             })
         })
         .await
@@ -635,6 +637,8 @@ pub struct Tunnel {
     springboard_app: Option<ictl_ax::ObjectRef>,
     /// 截屏服务的连接，留着复用（[`Tunnel::screenshot_png`]）
     screenshots: Option<ScreenCaptureServiceClient<Box<dyn idevice::ReadWrite>>>,
+    /// anytap: the connection a simulated location lives on ([`Tunnel::simulate_location`])
+    location: Option<controls::LocationHold>,
 }
 
 impl Tunnel {
@@ -891,6 +895,8 @@ impl Tunnel {
 
     /// 关掉隧道：先停 HID 的屏幕媒体流
     pub async fn close(mut self) {
+        // anytap: the phone gets its own location back
+        let _ = self.clear_location().await;
         self.close_ax().await;
         self.close_hid().await;
     }

@@ -20,7 +20,7 @@ homepage = "https://github.com/Derrors/iphone-control"
 idevice = { version = "=0.1.68", default-features = false, features = [
     "ring", "usbmuxd", "pair", "amfi", "afc", "core_device_proxy", "tunnel_tcp_stack", "rsd", "xpc",
     "core_device", "display_stream", "cryptexd", "mobile_image_mounter", "tss", "installation_proxy",
-    "springboardservices", "misagent", "xctest", "syslog_relay", "crashreportcopymobile",
+    "springboardservices", "misagent", "xctest", "syslog_relay", "crashreportcopymobile", "location_simulation",
 ] }
 tokio = { version = "=1.54.1", features = ["full"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["form", "rustls-no-provider"] }

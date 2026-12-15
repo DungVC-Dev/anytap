@@ -11,13 +11,15 @@ use std::time::{Duration, Instant, SystemTime};
 use base64::Engine;
 use serde_json::{Map, Value, json};
 
-use crate::flow::{ACTIONS, ANDROID_BUTTONS};
+use crate::flow::{ACTIONS, ANDROID_BUTTONS, IPHONE_ONLY};
 use crate::guard;
 use crate::phone::{Platform, Result};
 
 const USAGE: &str = "usage: anytap <flow.json> [--device <name|id>[,…]|all] [--install <apk|ipa|app>] [--log] [--before] [--artifacts-root <dir>] [--session <name>] [--json]
        anytap do '<action json or array>' [--app <id>] [--device …] [--out <dir>] [--log] [--labels all|changed|none] [--prompt-labels \"Allow, …\"]
        anytap devices | check | serve [--install …] | status | stop | lock   [--device …]
+iPhone steps beyond Android's: pinch, two_finger_tap, two_finger_drag, set_slider, set_picker, orientation,
+       set_appearance, set_clipboard, assert_clipboard, set_location (`anytap stop` gives the iPhone its own location back)
        anytap amplitude plan|code|key|match …
        anytap auto start|do|stop    Android Auto: the phone on a car's screen
        anytap evidence <sheet.json> | --folder <project root>
@@ -26,7 +28,8 @@ const USAGE: &str = "usage: anytap <flow.json> [--device <name|id>[,…]|all] [-
 With Xcode (their own --help tells more):
        anytap simulator …           flows on the iOS Simulator and iPhone Duo
        anytap carplay …             phone + CarPlay flows
-       anytap runner …              an iPhone through XCUITest: recording, pinch (an iPhone before iOS 26 uses it by itself)
+       anytap runner …              an iPhone through XCUITest: recording, a permission reset, Siri; a flow with a step
+                                    only it does (any step before iOS 26, touch on iOS 26) goes to it by itself
        anytap review|report|map|clean …
        anytap tools install [axe|baguette]";
 const MIN_SDK: u64 = 29;
@@ -402,10 +405,83 @@ fn refusal(platform: Platform, actions: &[Value], setup: &Map<String, Value>) ->
         if !ACTIONS.contains(&kind) {
             return Some(format!("step {}: '{kind}' is not available", i + 1));
         }
+        if platform != Platform::Ios && IPHONE_ONLY.contains(&kind) {
+            let other = if platform == Platform::Android { "on Android" } else { "here on a Simulator: `anytap simulator` does it" };
+            return Some(format!("step {}: '{kind}' is not available {other}", i + 1));
+        }
         let button = a["button"].as_str().unwrap_or_default();
         (platform == Platform::Android && kind == "press_button" && !ANDROID_BUTTONS.contains(&button))
             .then(|| format!("step {}: button '{button}' is not available on Android; it has {}", i + 1, ANDROID_BUTTONS.join(", ")))
     })
+}
+
+/// The keys the runner's press_key has.
+const RUNNER_KEYS: [&str; 11] = ["backspace", "delete", "down", "enter", "escape", "left", "return", "right", "space", "tab", "up"];
+
+/// The first step anytap cannot do on an iPhone with iOS `major`, and why; `true` when `anytap runner` (XCUITest)
+/// does it, `false` when no engine does it on an iPhone.
+fn engine_gap(major: u32, actions: &[Value]) -> Option<(String, bool)> {
+    let touchless = major > 0 && major < crate::ios::TOUCH_IOS;
+    actions.iter().enumerate().find_map(|(i, a)| {
+        if a["on"].as_str().is_some_and(|on| on != "ios") {
+            return None;
+        }
+        let n = i + 1;
+        let kind = a["type"].as_str().unwrap_or_default();
+        let button = a["button"].as_str().unwrap_or_default();
+        let key = a["key"].as_str().unwrap_or_default();
+        let untouched = |what: &str| {
+            let runner = !(kind == "press_key" && !RUNNER_KEYS.contains(&key));
+            let what = if what.is_empty() { format!("'{kind}'") } else { what.to_owned() };
+            Some((format!("step {n}: {what} needs touch or keys, which iOS {major} does not take from a Mac (iOS {} does)", crate::ios::TOUCH_IOS), runner))
+        };
+        match kind {
+            "shake" | "push_notification" => Some((
+                format!("step {n}: '{kind}' runs on the Simulator only (`anytap simulator`): no iPhone service shakes it or delivers a push"),
+                false,
+            )),
+            "lock" => Some((format!("step {n}: 'lock' ends what a flow can do (the next steps would wait for the passcode): lock the iPhone after it with `anytap lock`"), false)),
+            "press_button" if button == "lock" => Some((format!("step {n}: button 'lock' ends what a flow can do: lock the iPhone after it with `anytap lock`"), false)),
+            "set_permission" => Some((format!("step {n}: 'set_permission' resets a permission through XCUITest; no iPhone service does"), true)),
+            "press_button" if ["siri", "action", "camera"].contains(&button) => {
+                Some((format!("step {n}: button '{button}' is pressed through XCUITest; anytap has no way to it"), true))
+            }
+            "double_tap" | "key_combo" | "pinch" | "two_finger_tap" | "two_finger_drag" | "press_button" if touchless => untouched(""),
+            "drag" if touchless && a["hold"].as_f64().unwrap_or(0.6) > 0.0 => untouched("a held 'drag'"),
+            "dismiss_keyboard" if touchless && a["button"].is_null() => untouched("'dismiss_keyboard' without a button"),
+            "press_key" if touchless && !["delete", "backspace"].contains(&key) => untouched(&format!("press_key '{key}'")),
+            kind if touchless && SERVICES_FROM_27.contains(&kind) => Some((
+                format!("step {n}: '{kind}' is a service iOS {major} answers without acting on it (iOS {} acts)", crate::ios::TOUCH_IOS),
+                true,
+            )),
+            _ => None,
+        }
+    })
+}
+
+/// The steps whose service answers but does nothing before iOS 27: iOS 26.2 lists `devicecontrol` and reports a
+/// turn as done, but stays upright (measured).
+const SERVICES_FROM_27: [&str; 1] = ["orientation"];
+
+/// The first number of the iPhone's iOS, 0 when unknown.
+fn ios_major(d: &Device) -> u32 {
+    d.os.split('.').next().and_then(|m| m.trim().parse().ok()).unwrap_or(0)
+}
+
+/// What to do with steps the engine cannot take: an error, or `true` when the whole request is the runner's.
+fn hand_off(d: &Device, actions: &[Value]) -> Result<bool> {
+    if d.platform != Platform::Ios {
+        return Ok(false);
+    }
+    let Some((why, runner)) = engine_gap(ios_major(d), actions) else { return Ok(false) };
+    if !runner {
+        return Err(why);
+    }
+    if crate::sim::developer_dir().is_err() {
+        return Err(format!("{why}: `anytap runner` does it, with Xcode, which this Mac has not got"));
+    }
+    eprintln!("RUNNER {why}: the whole request runs with `anytap runner` (Xcode)");
+    Ok(true)
 }
 
 /// How long a request may take: each step's timeout and pauses.
@@ -582,6 +658,9 @@ fn command(name: &str, a: &Arguments) -> Result<i32> {
     }
     let d = resolve(a, None)?;
     if by_runner(&d) && missing(&d).is_none() {
+        return runner_command(name, a, &d, &actions, several);
+    }
+    if name == "do" && missing(&d).is_none() && hand_off(&d, &actions)? {
         return runner_command(name, a, &d, &actions, several);
     }
     match name {
@@ -881,6 +960,9 @@ fn flow(a: &Arguments) -> Result<i32> {
     if by_runner(&d) {
         return runner_flow(a, &path, &spec, id, &actions, &d, false);
     }
+    if hand_off(&d, &actions)? {
+        return runner_flow(a, &path, &spec, id, &actions, &d, false);
+    }
     if let Some(why) = refusal(d.platform, &actions, &setup) {
         return Err(why);
     }
@@ -1158,7 +1240,10 @@ mod tests {
         assert_eq!(refusal(Platform::Android, &fine, &setup), None);
         let other = [json!({"type": "pinch", "on": "ios"})];
         assert_eq!(refusal(Platform::Android, &other, &setup), None);
-        assert!(refusal(Platform::Ios, &other, &setup).is_some());
+        assert_eq!(refusal(Platform::Ios, &other, &setup), None);
+        assert!(refusal(Platform::Ios, &[json!({"type": "shake"})], &setup).is_some());
+        let sim = refusal(Platform::Simulator, &[json!({"type": "set_location", "latitude": 1, "longitude": 2})], &setup);
+        assert!(sim.unwrap().contains("anytap simulator"));
         assert_eq!((home_id(Platform::Ios, "home"), home_id(Platform::Android, "a.b")), ("com.apple.springboard", "a.b"));
         let dark = json!({"appearance": "dark"});
         assert!(refusal(Platform::Android, &[], dark.as_object().unwrap()).unwrap().contains("appearance"));
@@ -1190,6 +1275,45 @@ mod tests {
         let r = runner_spec(&spec, Path::new("/p/flows/case.json"), "com.apple.Preferences", &steps, true);
         assert_eq!((r["app"]["bundle_id"].as_str(), r["app"]["project_root"].as_str()), (Some("com.apple.Preferences"), Some("/p/flows")));
         assert_eq!((r["name"].as_str(), r["app"].get("install_path"), r["actions"].as_array().map(Vec::len)), (Some("case"), None, Some(1)));
+    }
+
+    #[test]
+    fn a_step_the_engine_cannot_take_goes_to_the_runner_or_says_why() {
+        let gap = |major: u32, a: Value| engine_gap(major, &[json!({"type": "wait"}), a]);
+        // iOS 27 takes touch, keys and Device Hub's services itself.
+        for a in [
+            json!({"type": "pinch"}), json!({"type": "two_finger_tap", "label": "Map"}), json!({"type": "double_tap", "label": "x"}),
+            json!({"type": "press_key", "key": "f5"}), json!({"type": "orientation", "value": "landscape_left"}),
+            json!({"type": "set_clipboard", "text": "x"}), json!({"type": "set_location", "clear": true}), json!({"type": "set_slider", "percent": 30}),
+        ] {
+            assert_eq!(gap(27, a.clone()), None, "{a}");
+        }
+        // iOS 26: no touch from a Mac, so the runner; the step is named.
+        let (why, runner) = gap(26, json!({"type": "double_tap", "label": "x"})).unwrap();
+        assert!(runner && why.starts_with("step 2: 'double_tap'") && why.contains("iOS 26"));
+        assert!(gap(26, json!({"type": "drag", "from": [1, 1], "to": [2, 2]})).unwrap().1);
+        assert_eq!(gap(26, json!({"type": "drag", "from": [1, 1], "to": [2, 2], "hold": 0})), None);
+        assert!(gap(26, json!({"type": "press_key", "key": "return"})).unwrap().1);
+        assert!(!gap(26, json!({"type": "press_key", "key": "f5"})).unwrap().1);
+        assert_eq!(gap(26, json!({"type": "press_key", "key": "delete"})), None);
+        assert_eq!(gap(26, json!({"type": "set_slider", "percent": 30})), None);
+        assert_eq!(gap(26, json!({"type": "set_clipboard", "text": "x"})), None);
+        assert_eq!(gap(26, json!({"type": "set_location", "latitude": 1, "longitude": 2})), None);
+        assert!(gap(26, json!({"type": "orientation", "value": "landscape_left"})).unwrap().1);
+        assert_eq!(gap(26, json!({"type": "dismiss_keyboard", "button": "Done"})), None);
+        // Only XCUITest does these, on any iOS.
+        assert!(gap(27, json!({"type": "set_permission", "action": "reset", "service": "photos"})).unwrap().1);
+        assert!(gap(27, json!({"type": "press_button", "button": "siri", "text": "hi"})).unwrap().1);
+        // No engine does these on an iPhone.
+        for a in [json!({"type": "shake"}), json!({"type": "push_notification"}), json!({"type": "lock"}), json!({"type": "press_button", "button": "lock"})] {
+            assert_eq!(gap(27, a.clone()).map(|g| g.1), Some(false), "{a}");
+        }
+        // Another platform's step is not looked at.
+        assert_eq!(gap(26, json!({"type": "pinch", "on": "android"})), None);
+        let d = |os: &str| Device { platform: Platform::Ios, serial: "U".into(), name: "U".into(), state: "device".into(), os: os.into(), sdk: 29, booted: true };
+        assert_eq!((ios_major(&d("26.2")), ios_major(&d("27.2.1")), ios_major(&d("?"))), (26, 27, 0));
+        assert_eq!(hand_off(&d("27.2"), &[json!({"type": "pinch"})]), Ok(false));
+        assert!(hand_off(&d("27.2"), &[json!({"type": "shake"})]).unwrap_err().contains("Simulator only"));
     }
 
     #[test]

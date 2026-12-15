@@ -111,6 +111,15 @@ impl Phone {
         end_log(app: &str) -> Result<()>;
     }
 
+    /// The iPhone, for what only an iPhone over USB does; else why not.
+    pub fn iphone(&mut self, kind: &str) -> Result<&mut Iphone> {
+        match self {
+            Phone::Ios(p) => Ok(p),
+            Phone::Android(_) => Err(format!("'{kind}' is not available on Android")),
+            Phone::Simulator(_) => Err(format!("'{kind}' is not available here on a Simulator: `anytap simulator` does it")),
+        }
+    }
+
     /// A button only Android has.
     pub async fn android_key(&mut self, code: u64) -> Result<()> {
         match self {

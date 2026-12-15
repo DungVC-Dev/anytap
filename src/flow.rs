@@ -15,12 +15,18 @@ use crate::screen::{Frame, Screen, has_selector, plain, prompt_choice, type_matc
 type Action = Map<String, Value>;
 
 /// What [`Runner::perform`] answers.
-pub const ACTIONS: [&str; 33] = [
-    "activate", "assert_absent", "assert_count", "assert_value", "back", "clear_text", "dismiss_keyboard",
-    "double_tap", "drag", "dump", "edge_swipe", "key_combo", "launch", "long_press", "open_url", "pause",
-    "press_button", "press_key", "pull_to_refresh", "screenshot", "scroll_to", "set_switch", "swipe",
-    "tap_alert", "tap_first", "tap_label", "tap_nearest", "tap_point", "terminate", "type_text", "wait",
-    "wait_absent", "wait_change",
+pub const ACTIONS: [&str; 43] = [
+    "activate", "assert_absent", "assert_clipboard", "assert_count", "assert_value", "back", "clear_text",
+    "dismiss_keyboard", "double_tap", "drag", "dump", "edge_swipe", "key_combo", "launch", "long_press", "open_url",
+    "orientation", "pause", "pinch", "press_button", "press_key", "pull_to_refresh", "screenshot", "scroll_to",
+    "set_appearance", "set_clipboard", "set_location", "set_picker", "set_slider", "set_switch", "swipe", "tap_alert",
+    "tap_first", "tap_label", "tap_nearest", "tap_point", "terminate", "two_finger_drag", "two_finger_tap", "type_text",
+    "wait", "wait_absent", "wait_change",
+];
+/// The steps only an iPhone over USB takes (Device Hub's controls, several fingers, a slider's or wheel's step).
+pub const IPHONE_ONLY: [&str; 10] = [
+    "assert_clipboard", "orientation", "pinch", "set_appearance", "set_clipboard", "set_location", "set_picker",
+    "set_slider", "two_finger_drag", "two_finger_tap",
 ];
 pub const ANDROID_BUTTONS: [&str; 5] = ["back", "home", "recents", "volume_down", "volume_up"];
 const ANDROID_BACK: u64 = 4;
@@ -86,7 +92,7 @@ fn ends_with_read(a: &Action) -> bool {
         }
 }
 
-/// The keyboard usage of a `press_key` name.
+/// The keyboard usage of a `press_key` name: what a hardware keyboard has besides its characters.
 fn named_key(name: &str) -> Option<u64> {
     Some(match name {
         "return" | "enter" => 0x28,
@@ -98,8 +104,27 @@ fn named_key(name: &str) -> Option<u64> {
         "left" => 0x50,
         "down" => 0x51,
         "up" => 0x52,
+        "home" => 0x4A,
+        "page_up" => 0x4B,
+        "forward_delete" => 0x4C,
+        "end" => 0x4D,
+        "page_down" => 0x4E,
+        f if f.len() <= 3 && f.starts_with('f') => match f[1..].parse::<u64>() {
+            Ok(n @ 1..=12) => 0x39 + n,
+            _ => return None,
+        },
         _ => return None,
     })
+}
+
+/// A `press_key` key: a named one, or one character a US keyboard has (Shift held for a capital or a symbol).
+fn pressed_key(name: &str) -> Option<(u64, Vec<u64>)> {
+    if let Some(k) = named_key(name) {
+        return Some((k, Vec::new()));
+    }
+    let mut chars = name.chars();
+    let (usage, shift) = chars.next().filter(|_| chars.next().is_none()).and_then(ascii_to_usage)?;
+    Some((usage, if shift { vec![0xE1] } else { Vec::new() }))
 }
 
 fn edge_points(edge: &str, at: f64, distance: f64, s: &Frame) -> Option<((f64, f64), (f64, f64))> {
@@ -125,6 +150,46 @@ fn swipe_points(direction: &str, f: &Frame) -> Option<((f64, f64), (f64, f64))> 
         "right" => ((left, y), (right, y)),
         _ => return None,
     })
+}
+
+/// Two fingers on a line through the middle of `f`, apart by a fifth of its smaller side times `scale` at the end
+/// (a pinch out for a scale above 1), or from six tenths of it down to that times `scale` (a pinch in).
+fn pinch_paths(f: &Frame, scale: f64) -> [((f64, f64), (f64, f64)); 2] {
+    let (x, y) = f.mid();
+    let side = f.w.min(f.h);
+    let (from, to) = if scale >= 1.0 {
+        let from = side * 0.2;
+        (from, (from * scale).min(side * 0.9))
+    } else {
+        let from = side * 0.6;
+        (from, (from * scale).max(20.0))
+    };
+    let at = |gap: f64, sign: f64| (x + sign * gap / 2.0, y);
+    [(at(from, -1.0), at(to, -1.0)), (at(from, 1.0), at(to, 1.0))]
+}
+
+/// Two fingers side by side, `spread` points apart, moving `dy` of `f`'s height (negative is up), centred `at` (0-1)
+/// down it: the runner's two_finger_drag.
+fn two_finger_paths(f: &Frame, dy: f64, spread: f64, at: f64) -> [((f64, f64), (f64, f64)); 2] {
+    let (x, _) = f.mid();
+    let y = f.y + f.h * at;
+    let travel = f.h * dy;
+    let finger = |dx: f64| ((x + dx, y - travel / 2.0), (x + dx, y + travel / 2.0));
+    [finger(-spread / 2.0), finger(spread / 2.0)]
+}
+
+/// A slider's value as a percent: UIKit says "50%", SwiftUI the fraction "0.5".
+fn slider_percent(value: &str) -> Option<f64> {
+    let v = value.trim();
+    match v.strip_suffix('%') {
+        Some(p) => p.trim().parse().ok(),
+        None => v.parse::<f64>().ok().filter(|f| (0.0..=1.0).contains(f)).map(|f| f * 100.0),
+    }
+}
+
+/// Whether a wheel showing `shown` is at the row `option` (a row can say more: "June 2026").
+fn picker_shows(shown: &str, option: &str) -> bool {
+    shown == option || shown.starts_with(&format!("{option} ")) || shown.starts_with(&format!("{option},"))
 }
 
 /// Why `actual` fails equals / not_equals / contains / matches; `None` when it passes.
@@ -328,6 +393,13 @@ impl Runner {
                     }
                 }
             }
+        }
+        // The runner's flows end upright too.
+        if let Ok(p) = self.phone.iphone("orientation")
+            && p.turned
+            && let Err(e) = p.orient("portrait").await
+        {
+            failure = failure.or(Some(format!("the phone could not be turned back upright: {e}")));
         }
         match failure {
             None => json!({"status": "pass", "results": results, "labels": self.labels}),
@@ -779,12 +851,13 @@ impl Runner {
                 pause(post).await;
             }
             "press_key" => {
-                let key = named_key(text(a, "key").unwrap_or_default())
-                    .ok_or(format!("key must be delete, down, escape, left, return, right, space, tab or up in action {index}"))?;
+                let (key, modifiers) = pressed_key(text(a, "key").unwrap_or_default()).ok_or(format!(
+                    "key must be one character or delete, down, end, escape, f1-f12, forward_delete, home, left, page_down, page_up, return, right, space, tab or up in action {index}"
+                ))?;
                 self.require_focus(kind).await?;
                 self.touching();
                 for _ in 0..(number(a, "count").unwrap_or(1.0) as usize).max(1) {
-                    self.phone.key(key, &[]).await?;
+                    self.phone.key(key, &modifiers).await?;
                 }
                 pause(post).await;
             }
@@ -976,9 +1049,192 @@ impl Runner {
                 let bundle = self.phone.app_for_url(url).await?;
                 self.bring_up(&bundle, None, Some(url)).await?;
             }
+            "orientation" | "pinch" | "two_finger_tap" | "two_finger_drag" | "set_slider" | "set_picker" | "set_clipboard" | "assert_clipboard" | "set_location" | "set_appearance" => return Box::pin(self.iphone_step(kind, a, index, timeout, post)).await,
             kind => return Err(format!("action type '{kind}' is not available")),
         }
         Ok(None)
+    }
+
+    // MARK: - What only an iPhone over USB takes
+
+    /// The frame a selector finds, or the whole screen without one.
+    async fn area(&mut self, a: &Action, timeout: f64) -> Result<Frame> {
+        if has_selector(a) {
+            let (s, i) = self.target(timeout, |s| s.first(a)).await?;
+            Ok(s.nodes[i].frame)
+        } else {
+            self.bounds().await
+        }
+    }
+
+    /// The node `selector` finds, with `element_type` as given or `kind` (the `index`-th of that type, by x then y,
+    /// when nothing else is given), and its centre and value.
+    async fn control(&mut self, a: &Action, kind: &str, timeout: f64) -> Result<((f64, f64), String)> {
+        let mut selector = a.clone();
+        selector.entry("element_type").or_insert(json!(kind));
+        let own = ["label", "label_contains", "id", "value"].iter().any(|k| a.contains_key(*k));
+        let nth = number(a, "index").unwrap_or(0.0).max(0.0) as usize;
+        let (s, i) = self
+            .target(timeout, |s| if own { s.first(&selector) } else { s.all(&selector, &["x", "y"]).get(nth).copied() })
+            .await
+            .map_err(|_| format!("no {kind} on screen after {timeout}s; visible labels: {:?}", self.labels))?;
+        Ok((s.nodes[i].frame.mid(), s.nodes[i].value.clone()))
+    }
+
+    async fn iphone_step(&mut self, kind: &str, a: &Action, index: usize, timeout: f64, post: f64) -> Result<Option<Value>> {
+        self.phone.iphone(kind)?;
+        let mut result = None;
+        match kind {
+            "pinch" => {
+                let scale = number(a, "scale").unwrap_or(2.0);
+                if !(scale.is_finite() && scale > 0.0) {
+                    return Err(format!("pinch scale must be above 0 in action {index}"));
+                }
+                let f = self.area(a, timeout).await?;
+                let paths = pinch_paths(&f, scale);
+                self.touching();
+                self.phone.iphone(kind)?.fingers(&paths, number(a, "duration").unwrap_or(0.6)).await?;
+            }
+            "two_finger_tap" => {
+                if !has_selector(a) {
+                    return Err(format!("two_finger_tap needs a selector or element_type (Map, ScrollView, WebView, Image) in action {index}"));
+                }
+                let (x, y) = self.area(a, timeout).await?.mid();
+                let paths = [((x - 20.0, y), (x - 20.0, y)), ((x + 20.0, y), (x + 20.0, y))];
+                self.touching();
+                for i in 0..(number(a, "taps").unwrap_or(1.0) as usize).max(1) {
+                    if i > 0 {
+                        sleep(Duration::from_millis(120)).await;
+                    }
+                    self.phone.iphone(kind)?.fingers(&paths, 0.06).await?;
+                }
+            }
+            "two_finger_drag" => {
+                let f = self.area(a, timeout).await?;
+                let paths = two_finger_paths(&f, number(a, "dy").unwrap_or(-0.25), number(a, "spread").unwrap_or(60.0), number(a, "at").unwrap_or(0.5));
+                self.touching();
+                self.phone.iphone(kind)?.fingers(&paths, number(a, "duration").unwrap_or(0.6)).await?;
+            }
+            "set_slider" => {
+                let percent = number(a, "percent")
+                    .or_else(|| number(a, "value").map(|v| v * 100.0))
+                    .filter(|p| (0.0..=100.0).contains(p))
+                    .ok_or("set_slider needs percent 0-100 (or value 0-1)")?;
+                // `value` is the position wanted, not what the slider shows now.
+                let mut selector = a.clone();
+                selector.remove("value");
+                return Box::pin(self.set_slider(&selector, percent, timeout)).await.map(Some);
+            }
+            "set_picker" => {
+                let option = text(a, "option")
+                    .or_else(|| text(a, "value"))
+                    .ok_or(format!("set_picker needs option (the row text) in action {index}"))?
+                    .to_owned();
+                let mut selector = a.clone();
+                // `value` is the row wanted, not what the wheel shows now.
+                selector.remove("value");
+                return Box::pin(self.set_picker(&selector, &option, timeout)).await.map(Some);
+            }
+            "orientation" => {
+                let wanted = text(a, "value").or_else(|| text(a, "orientation")).unwrap_or_default();
+                self.touching();
+                let locked = self.phone.iphone(kind)?.orient(wanted).await?;
+                if locked {
+                    result = Some(json!({"note": "Orientation Lock is on: the screen stays upright"}));
+                }
+                pause(post.max(0.5)).await;
+                return Ok(result);
+            }
+            "set_appearance" => {
+                let dark = match text(a, "appearance") {
+                    Some("dark") => true,
+                    Some("light") => false,
+                    _ => return Err("appearance must be light or dark".into()),
+                };
+                self.touching();
+                self.phone.iphone(kind)?.set_dark(dark).await?;
+            }
+            "set_clipboard" => self.phone.iphone(kind)?.set_clipboard(text(a, "text").unwrap_or_default()).await?,
+            "assert_clipboard" => {
+                check_text("", a)?;
+                let found = self.phone.iphone(kind)?.clipboard().await?;
+                if let Some(failure) = check_text(&found, a)? {
+                    return Err(format!("clipboard {failure}"));
+                }
+            }
+            "set_location" => {
+                let at = if flag(a, "clear") {
+                    None
+                } else {
+                    Some(number(a, "latitude").zip(number(a, "longitude")).ok_or("set_location needs latitude and longitude, or clear: true")?)
+                };
+                self.phone.iphone(kind)?.simulate_location(at).await?;
+            }
+            _ => return Err(format!("action type '{kind}' is not available")),
+        }
+        pause(post).await;
+        Ok(result)
+    }
+
+    /// Steps the slider until it shows `percent`, ± `tolerance` (by default 2, or the nearest of its steps).
+    async fn set_slider(&mut self, a: &Action, percent: f64, timeout: f64) -> Result<Value> {
+        let explicit = number(a, "tolerance");
+        let (p, mut value) = Box::pin(self.control(a, "Slider", timeout)).await?;
+        let mut before: Option<f64> = None;
+        for _ in 0..60 {
+            let now = slider_percent(&value).ok_or(format!("the slider shows '{value}', not a percent or a fraction"))?;
+            if (now - percent).abs() <= explicit.unwrap_or(2.0) + 1e-9 {
+                return Ok(json!({"value": value}));
+            }
+            // Gone past it: the last two values are the nearest the slider's steps come.
+            if let Some(b) = before.filter(|b| (percent - b).signum() != (percent - now).signum()) {
+                if explicit.is_some() {
+                    return Err(format!("the slider moves in steps of {:.0}%: it shows {value}, not {percent}%", (now - b).abs()));
+                }
+                if (b - percent).abs() < (now - percent).abs() {
+                    self.touching();
+                    Box::pin(self.phone.iphone("set_slider")?.step(p, b > now)).await?;
+                    pause(0.15).await;
+                    value = Box::pin(self.control(a, "Slider", timeout)).await?.1;
+                }
+                return Ok(json!({"value": value}));
+            }
+            self.touching();
+            Box::pin(self.phone.iphone("set_slider")?.step(p, percent > now)).await?;
+            pause(0.15).await;
+            let next = Box::pin(self.control(a, "Slider", timeout)).await?.1;
+            if next == value {
+                return Err(format!("the slider stays at {value}: it takes no step toward {percent}%"));
+            }
+            before = Some(now);
+            value = next;
+        }
+        Err(format!("the slider did not reach {percent}%; it shows {value}"))
+    }
+
+    /// Steps the wheel a row at a time, down its list and then up it, until it shows `option`.
+    async fn set_picker(&mut self, a: &Action, option: &str, timeout: f64) -> Result<Value> {
+        let (p, mut shown) = Box::pin(self.control(a, "PickerWheel", timeout)).await?;
+        let mut seen = vec![shown.clone()];
+        for up in [true, false] {
+            for _ in 0..200 {
+                if picker_shows(&shown, option) {
+                    return Ok(json!({"value": shown}));
+                }
+                self.touching();
+                Box::pin(self.phone.iphone("set_picker")?.step(p, up)).await?;
+                pause(0.3).await;
+                let (_, next) = Box::pin(self.control(a, "PickerWheel", timeout)).await?;
+                // The end of the list: the wheel stays.
+                if next == shown {
+                    break;
+                }
+                shown = next;
+                seen.push(shown.clone());
+            }
+        }
+        seen.dedup();
+        Err(format!("the wheel has no row '{option}'; it showed {seen:?}"))
     }
 
     async fn touch_as(&mut self, kind: &str, p: (f64, f64), a: &Action) -> Result<()> {
@@ -1271,6 +1527,46 @@ mod tests {
     fn identical_screenshots_have_not_changed() {
         assert_eq!(changed_ratio(b"same", b"same"), Some(0.0));
         assert_eq!(changed_ratio(b"not", b"png"), None);
+    }
+
+    #[test]
+    fn fingers_pinch_and_drag_inside_the_target() {
+        let f = Frame { x: 0.0, y: 100.0, w: 400.0, h: 600.0 };
+        let gap = |p: [((f64, f64), (f64, f64)); 2], end: bool| {
+            let (a, b) = if end { (p[0].1, p[1].1) } else { (p[0].0, p[1].0) };
+            assert_eq!(a.1, b.1);
+            b.0 - a.0
+        };
+        let out = pinch_paths(&f, 2.0);
+        assert_eq!((gap(out, false), gap(out, true)), (80.0, 160.0));
+        assert_eq!(out[0].0.1, 400.0);
+        // Never wider than the target.
+        assert_eq!(gap(pinch_paths(&f, 10.0), true), 360.0);
+        let inn = pinch_paths(&f, 0.5);
+        assert_eq!((gap(inn, false), gap(inn, true)), (240.0, 120.0));
+        let up = two_finger_paths(&f, -0.25, 60.0, 0.5);
+        assert_eq!(up[0], ((170.0, 475.0), (170.0, 325.0)));
+        assert_eq!(up[1].0.0 - up[0].0.0, 60.0);
+    }
+
+    #[test]
+    fn sliders_and_wheels_are_read_as_they_say() {
+        assert_eq!(slider_percent("50%"), Some(50.0));
+        assert_eq!(slider_percent(" 0.25 "), Some(25.0));
+        assert_eq!(slider_percent("7"), None);
+        assert!(picker_shows("June", "June") && picker_shows("June 2026", "June") && !picker_shows("July", "Ju"));
+    }
+
+    #[test]
+    fn press_key_takes_the_keyboard_s_keys() {
+        assert_eq!(pressed_key("return"), Some((0x28, vec![])));
+        assert_eq!(pressed_key("f1"), Some((0x3A, vec![])));
+        assert_eq!(pressed_key("f12"), Some((0x45, vec![])));
+        assert_eq!(pressed_key("home").map(|k| k.0), Some(0x4A));
+        assert_eq!(pressed_key("a"), Some((0x04, vec![])));
+        assert_eq!(pressed_key("A"), Some((0x04, vec![0xE1])));
+        assert_eq!(pressed_key("f13"), None);
+        assert_eq!(pressed_key("ab"), None);
     }
 
     #[test]

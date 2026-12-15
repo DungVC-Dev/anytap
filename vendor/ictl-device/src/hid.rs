@@ -9,7 +9,8 @@ use std::time::Duration;
 use idevice::{
     ReadWrite, RsdService,
     core_device::hid::{
-        ButtonState, IndigoHidClient, TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient,
+        ButtonState, IndigoHidClient, TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, TouchscreenContact,
+        UniversalHidServiceClient,
     },
     rsd::RsdHandshake,
     tcp::handle::AdapterHandle,
@@ -273,6 +274,48 @@ impl HidSession {
             }
             self.touch.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, hx, hy, None).await?;
             self.contact = None;
+            Ok(())
+        })
+        .await
+    }
+
+    /// anytap: several fingers at once (two to five), each moving in a straight line from its first point to its
+    /// second over `seconds`, all down together and all up together: a pinch, a two-finger drag, or, with no
+    /// movement and a short time, a multi-finger tap. One report carries every finger (idevice's
+    /// `send_multitouch`, the mainTouchscreen report with up to five contacts)
+    pub async fn fingers(&mut self, paths: &[((f64, f64), (f64, f64))], seconds: f64) -> Result<()> {
+        if paths.is_empty() || paths.len() > 5 {
+            return Err(DeviceError::InvalidInput("one to five fingers".into()));
+        }
+        let ends = paths
+            .iter()
+            .map(|(a, b)| Ok((self.hid_point(*a)?, self.hid_point(*b)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let moving = gesture_time(seconds)?;
+        let steps = ((moving.as_secs_f64() * 1000.0 / 20.0).round() as u32).max(1);
+        let still = ends.iter().all(|(a, b)| a == b);
+        let frame = |t: f64, touching: bool| -> Vec<TouchscreenContact> {
+            ends.iter()
+                .enumerate()
+                .map(|(i, ((x1, y1), (x2, y2)))| TouchscreenContact {
+                    identity: i as u8,
+                    touching,
+                    x: (f64::from(*x1) + (f64::from(*x2) - f64::from(*x1)) * t).round() as u16,
+                    y: (f64::from(*y1) + (f64::from(*y2) - f64::from(*y1)) * t).round() as u16,
+                })
+                .collect()
+        };
+        limit("HID fingers", moving + Duration::from_secs(10), async {
+            if still {
+                self.touch.send_multitouch(&frame(0.0, true), None).await?;
+                tokio::time::sleep(moving.max(Duration::from_millis(50))).await;
+            } else {
+                for i in 0..=steps {
+                    self.touch.send_multitouch(&frame(f64::from(i) / f64::from(steps), true), None).await?;
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+            self.touch.send_multitouch(&frame(1.0, false), None).await?;
             Ok(())
         })
         .await

@@ -16,7 +16,7 @@ is `bin/anytap` of this plugin, two folders above this file's folder: call it by
 | iPhone, iOS 26, USB | `anytap` (below), through accessibility: no touch, see "iOS 26" below |
 | Android 10 or later, phone or emulator | `anytap` (below); read [references/android.md](references/android.md) |
 | iPhone before iOS 26 | `anytap` takes it to `anytap runner` by itself (Xcode): same command and JSON |
-| A step or video the engine refuses | `anytap runner` (Xcode): [references/runner.md](references/runner.md) |
+| A video, or a step only XCUITest has | `anytap runner` (Xcode), which `anytap` hands such a flow to by itself: [references/runner.md](references/runner.md) |
 | A booted iOS Simulator | `anytap … --device <its id>` (below; needs Xcode). It reads no text inside web pages |
 | A Simulator turned sideways, recorded or with more than one display (iPhone Duo), pinch, dark mode | `anytap simulator` (Xcode): [references/simulator.md](references/simulator.md) |
 | CarPlay | `anytap carplay` (Xcode): [references/carplay.md](references/carplay.md) |
@@ -58,7 +58,9 @@ one. The Home Screen is the app `home`.
 **Actions**: `launch` `activate` `terminate` `open_url` · `wait` `wait_absent` `wait_change` `assert_absent`
 `assert_count` `assert_value` `dump` `screenshot` `pause` · `tap_label` `tap_first` `tap_nearest` `tap_point`
 `tap_alert` `long_press` `double_tap` `drag` `swipe` `edge_swipe` `scroll_to` `pull_to_refresh` `back` ·
-`type_text` `clear_text` `press_key` `key_combo` `dismiss_keyboard` `set_switch` `press_button`.
+`type_text` `clear_text` `press_key` `key_combo` `dismiss_keyboard` `set_switch` `press_button` · iPhone only:
+`pinch` `two_finger_tap` `two_finger_drag` `set_slider` `set_picker` `orientation` `set_appearance` `set_clipboard`
+`assert_clipboard` `set_location` (fields as in [references/runner.md](references/runner.md)).
 `scroll_to`'s and `swipe`'s `direction` is the way the finger moves: `up` (the default) shows what is below.
 
 On an iPhone `type_text` takes only what a US keyboard has.
@@ -93,13 +95,29 @@ off. To change a sheet, edit `source/sheet.json` there and run `anytap evidence 
 
 ## What only `anytap runner` does
 
-On an iPhone, without Xcode, anytap refuses these steps on every iOS ("'…' is not available"); `anytap runner`
-(Xcode) does them: `orientation`, `pinch`, `two_finger_tap`, `two_finger_drag`, `set_slider`, `set_picker`,
-`set_clipboard`, `assert_clipboard`, `set_location`, `set_permission`, `set_appearance`, `push_notification`,
-`shake`, `siri`, `lock` as a step (the `anytap lock` command works). `press_key` takes only delete, down,
-escape, left, return, right, space and tab. A flow that needs any of them: run it with `anytap runner` from the
-start. Speed, same Settings flows, warm: anytap 4.7–6.2 s against the runner's 7.6–11.9 s on iOS 26, and about a
-quarter faster on iOS 27.
+anytap does these itself, with no Xcode, through the services Xcode's Device Hub uses:
+
+| Step | iOS 27 | iOS 26 |
+|---|---|---|
+| `pinch`, `two_finger_tap`, `two_finger_drag` (several fingers in one touch report) | Yes | runner |
+| `set_slider`, `set_picker` (a step at a time, as VoiceOver's swipe up and down) | Yes | Yes |
+| `set_location` (`latitude`, `longitude`; `clear: true`) | Yes | Yes |
+| `set_appearance`, `set_clipboard`, `assert_clipboard` | Yes | Yes |
+| `orientation` (portrait, portrait_upside_down, landscape_left, landscape_right) | Yes | runner |
+| `press_key`: a character (`"a"`, `"A"`), `home`, `end`, `page_up`, `page_down`, `forward_delete`, `f1`–`f12` | Yes | runner (its keys only) |
+
+- `set_slider` steps as the slider does (UIKit: 10 %): without `tolerance` it stops at the nearest step.
+- `set_location` holds while anytap holds the phone; `anytap stop` (or 5 idle minutes) gives the iPhone its own
+  location back. Clear it when done.
+- A flow that turned the phone ends upright. `set_clipboard`: an app may ask before it pastes.
+
+`set_permission` (reset) and `press_button` `siri` / `action` / `camera` exist only in XCUITest, on every iOS, and so
+do the "runner" steps above on iOS 26. A flow or `do` with any of them goes, whole, to `anytap runner` by itself when
+Xcode is on the Mac, after one `RUNNER step N: …` line that says why; without Xcode it fails with that reason.
+`shake`, `push_notification` and `lock` as a step run on no iPhone (the runner refuses them too): use
+`anytap simulator`, or `anytap lock` after the flow.
+Speed, same Settings flows, warm: anytap 4.7–6.2 s against the runner's 7.6–11.9 s on iOS 26, and about a quarter
+faster on iOS 27.
 
 ## iOS 26 and older iPhones
 
@@ -110,9 +128,10 @@ control requires iOS 27.0 or later"). anytap then acts through accessibility, on
   `tap_point` presses the smallest element at that point.
 - `swipe`, `scroll_to`, `pull_to_refresh`: the list under the swipe moves a page. `back` works.
 - `type_text` and `clear_text`: the field's text is set (the field must have the keyboard: tap it first, or
-  give a selector). `long_press` opens the element's context menu.
-- Not available, with an error that says so: `double_tap`, `press_button` (Home, Lock, volume), `press_key`,
-  `key_combo`, `dismiss_keyboard` without a `button`, held drags, `lock`. Use `anytap runner` for those.
+  give a selector). `press_key` `delete` removes a character. `long_press` opens the element's context menu.
+- Through `anytap runner`, by itself (above): `double_tap`, `press_button`, other keys, `key_combo`,
+  `dismiss_keyboard` without a `button`, a `drag` that holds (give `"hold": 0` for a plain one), and the "runner"
+  steps of the table.
 
 A view that reacts only to a touch, not to accessibility, does not answer a press: check the screen after it.
 An iPhone before iOS 26 (or one that offers no accessibility service) goes through `anytap runner` without being

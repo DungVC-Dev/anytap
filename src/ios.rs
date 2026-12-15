@@ -26,6 +26,10 @@ pub const NATIVE_IOS: u32 = 26;
 pub const TOUCH_IOS: u32 = 27;
 /// How the helper says the iPhone has not got the accessibility service; the command then uses the runner.
 pub const NO_NATIVE: &str = "no accessibility service";
+/// What apps are launched through.
+const APP_SERVICE: &str = "com.apple.coredevice.appservice";
+/// How a step says the iPhone has not got the service it needs.
+pub const NOT_OFFERED: &str = "is not available on this iPhone: it offers no ";
 
 /// Whether the iPhone offers what anytap reads the screen through.
 fn native(tunnel: &Tunnel) -> bool {
@@ -35,7 +39,9 @@ fn native(tunnel: &Tunnel) -> bool {
 /// The accessibility actions (AXPTranslatorRequest's `actionType`, as macOS's AccessibilityPlatformTranslation
 /// names them) and the request that performs one, or sets an attribute.
 mod axp {
+    pub const DECREMENT: i64 = 1;
     pub const ESCAPE: i64 = 2;
+    pub const INCREMENT: i64 = 3;
     pub const PRESS: i64 = 5;
     pub const SCROLL_DOWN_BY_PAGE: i64 = 6;
     pub const SCROLL_LEFT_BY_PAGE: i64 = 7;
@@ -103,6 +109,15 @@ pub struct Iphone {
     field: Option<Target>,
     /// Command-A came: the next delete empties the field.
     selected_all: bool,
+    /// The location simulated, set again on a new tunnel: the old one took it along.
+    location: Option<(f64, f64)>,
+    /// The orientation was changed: a flow puts the phone back upright at its end.
+    pub turned: bool,
+}
+
+/// A service the tunnel did not list when it opened: a newer tunnel may have it (see [`Iphone::settled`]).
+fn unlisted<T>(r: &std::result::Result<T, DeviceError>) -> bool {
+    matches!(r, Err(DeviceError::Idevice(m)) if m.contains("service not found"))
 }
 
 /// What went wrong, and what to do about it.
@@ -132,13 +147,15 @@ impl Iphone {
             targets: Vec::new(),
             field: None,
             selected_all: false,
+            location: None,
+            turned: false,
         };
         let info = phone.device.info().await.map_err(|e| explain(&e))?;
         phone.touchless = (1..TOUCH_IOS).contains(&info.major_version());
         if !native(phone.tunnel().await?) {
             if info.major_version() >= NATIVE_IOS {
                 phone.mount().await?;
-                if native(phone.tunnel().await?) {
+                if phone.settled().await? {
                     return Ok(phone);
                 }
             }
@@ -146,6 +163,22 @@ impl Iphone {
             return Err(format!("{NO_NATIVE} on iOS {}", info.product_version));
         }
         Ok(phone)
+    }
+
+    /// Right after the image is mounted, the iPhone lists its services one by one: a tunnel opened then may have
+    /// the accessibility service and not yet the one apps are launched through, and keeps failing with "service not
+    /// found" (measured on iOS 26.2). Opens tunnels until one has both, for up to ten seconds; whether it has the
+    /// accessibility service.
+    async fn settled(&mut self) -> Result<bool> {
+        for _ in 0..20 {
+            let t = self.tunnel().await?;
+            if native(t) && t.has_service(APP_SERVICE) {
+                return Ok(true);
+            }
+            self.close().await;
+            sleep(Duration::from_millis(500)).await;
+        }
+        Ok(native(self.tunnel().await?))
     }
 
     /// The image comes with anytap. A newer one is kept on this Mac: an iPhone loses it when it restarts.
@@ -207,6 +240,10 @@ impl Iphone {
 
     /// Must run before the process ends: an open HID session keeps the phone awake with its icon showing.
     pub async fn close(&mut self) {
+        // Upright again, as a phone is left; the tunnel's end gives it its own location back.
+        if self.turned && self.tunnel.is_some() {
+            let _ = self.orient("portrait").await;
+        }
         if let Some(t) = self.tunnel.take() {
             t.close().await;
         }
@@ -217,6 +254,10 @@ impl Iphone {
             // A replugged iPhone has a new usbmuxd number, which the old handle does not reach.
             self.device = Device::find(Some(&self.device.udid)).await.map_err(|e| explain(&e))?;
             self.tunnel = Some(self.device.open_tunnel().await.map_err(|e| explain(&e))?);
+            if let Some((latitude, longitude)) = self.location {
+                let t = self.tunnel.as_mut().expect("just opened");
+                t.simulate_location(latitude, longitude).await.map_err(|e| format!("the simulated location could not be set again: {}", explain(&e)))?;
+            }
         }
         Ok(self.tunnel.as_mut().expect("just opened"))
     }
@@ -288,7 +329,8 @@ impl Iphone {
                 .collect();
         }
         let web = pids.into_iter().filter(|p| self.web.get(p) == Some(&true)).collect();
-        if self.touchless {
+        // What accessibility actions (a press without touch, a slider's step) are sent to.
+        {
             let places = ictl_ax::node::placed(&s.app, &web);
             let app = s.app.iter().zip(places);
             let overlays = s.overlays.iter().map(|e| (e, e.frame));
@@ -580,6 +622,100 @@ impl Iphone {
         self.touched(r).await
     }
 
+    // MARK: - What Xcode's Device Hub sets, through the same services
+
+    /// The tunnel, when the iPhone offers `service`; else why `what` cannot run here.
+    async fn offering(&mut self, service: &str, what: &str) -> Result<&mut Tunnel> {
+        if !self.tunnel().await?.has_service(service) {
+            note_failure();
+            return Err(format!("{what} {}{service}", crate::ios::NOT_OFFERED));
+        }
+        self.tunnel().await
+    }
+
+    /// Several fingers at once (iOS 27): each moves from its first point to its second over `seconds`.
+    pub async fn fingers(&mut self, paths: &[((f64, f64), (f64, f64))], seconds: f64) -> Result<()> {
+        if self.touchless {
+            return Err(untouchable("a gesture with two fingers"));
+        }
+        let r = self.hid().await?.fingers(paths, seconds).await;
+        self.touched(r).await
+    }
+
+    /// One step of the slider or picker wheel at `p` (iOS 26 and 27: an accessibility action, as VoiceOver's swipe
+    /// up or down sends): `up` raises a slider and moves a wheel to its next row.
+    pub async fn step(&mut self, p: (f64, f64), up: bool) -> Result<()> {
+        self.read().await?;
+        self.act(p, if up { axp::INCREMENT } else { axp::DECREMENT }).await
+    }
+
+    /// Turns the phone until it is held `wanted` way (portrait, portrait_upside_down, landscape_left or
+    /// landscape_right, as `UIDeviceOrientation` names them); whether Orientation Lock keeps the screen upright.
+    pub async fn orient(&mut self, wanted: &str) -> Result<bool> {
+        let wire = match wanted {
+            "portrait" => "portrait",
+            "portrait_upside_down" => "portraitUpsideDown",
+            "landscape_left" => "landscapeLeft",
+            "landscape_right" => "landscapeRight",
+            _ => return Err("orientation value must be portrait, portrait_upside_down, landscape_left or landscape_right".into()),
+        };
+        let t = self.offering(ictl_device::controls::ORIENTATION_SERVICE, "orientation").await?;
+        let mut locked = false;
+        let mut reached = false;
+        let mut said = String::new();
+        // A turn reports where it left the phone: at most three more reach any side.
+        for _ in 0..4 {
+            let turned = t.rotate(false).await.map_err(|e| format!("the orientation could not be set: {}", explain(&e)))?;
+            locked = turned.locked;
+            said = turned.orientation;
+            if said == wire {
+                reached = true;
+                break;
+            }
+        }
+        // The screen's size and turn are read again before the next touch.
+        self.bounds = Frame::default();
+        self.targets.clear();
+        if let Some(t) = self.tunnel.as_mut() {
+            t.close_hid().await;
+        }
+        self.turned = wanted != "portrait";
+        if !reached {
+            note_failure();
+            return Err(format!("the iPhone still reports {said} after four turns, not {wanted}"));
+        }
+        Ok(locked)
+    }
+
+    /// Light or dark for the whole phone.
+    pub async fn set_dark(&mut self, dark: bool) -> Result<()> {
+        let t = self.offering(ictl_device::controls::CONFIGURATION_SERVICE, "set_appearance").await?;
+        t.set_dark(dark).await.map_err(|e| format!("the appearance could not be set: {}", explain(&e)))
+    }
+
+    pub async fn clipboard(&mut self) -> Result<String> {
+        let t = self.offering(ictl_device::controls::PASTEBOARD_SERVICE, "assert_clipboard").await?;
+        let text = t.pasteboard_text().await.map_err(|e| format!("the pasteboard could not be read: {}", explain(&e)))?;
+        Ok(text.unwrap_or_default())
+    }
+
+    pub async fn set_clipboard(&mut self, text: &str) -> Result<()> {
+        let t = self.offering(ictl_device::controls::PASTEBOARD_SERVICE, "set_clipboard").await?;
+        t.set_pasteboard_text(text).await.map_err(|e| format!("the pasteboard could not be written: {}", explain(&e)))
+    }
+
+    /// The location the phone reports, until `None` or the end of the helper (then its own again).
+    pub async fn simulate_location(&mut self, at: Option<(f64, f64)>) -> Result<()> {
+        let t = self.offering(ictl_device::controls::INSTRUMENTS_SERVICE, "set_location").await?;
+        let r = match at {
+            Some((latitude, longitude)) => t.simulate_location(latitude, longitude).await,
+            None => t.clear_location().await,
+        };
+        r.map_err(|e| format!("the location could not be {}: {}", if at.is_some() { "simulated" } else { "cleared" }, explain(&e)))?;
+        self.location = at;
+        Ok(())
+    }
+
     pub async fn screenshot(&mut self) -> Result<Vec<u8>> {
         match self.tunnel().await?.screenshot_png().await {
             Ok(png) => Ok(png),
@@ -596,7 +732,11 @@ impl Iphone {
 
     pub async fn launch(&mut self, bundle: &str, arguments: &[String]) -> Result<u64> {
         let Some(path) = self.log.clone() else {
-            let r = self.tunnel().await?.launch_fresh(bundle, arguments).await;
+            let mut r = self.tunnel().await?.launch_fresh(bundle, arguments).await;
+            if unlisted(&r) {
+                self.close().await;
+                r = self.tunnel().await?.launch_fresh(bundle, arguments).await;
+            }
             return self.launched(bundle, r);
         };
         self.stop_logging();
@@ -607,7 +747,11 @@ impl Iphone {
     }
 
     pub async fn activate(&mut self, bundle: &str, url: Option<&str>) -> Result<u64> {
-        let r = self.tunnel().await?.launch_foreground(bundle, url).await;
+        let mut r = self.tunnel().await?.launch_foreground(bundle, url).await;
+        if unlisted(&r) {
+            self.close().await;
+            r = self.tunnel().await?.launch_foreground(bundle, url).await;
+        }
         self.launched(bundle, r)
     }
 
@@ -706,5 +850,12 @@ mod tests {
         assert!(target_at(&all, (500.0, 10.0)).is_none());
         let field = target(4, (0.0, 0.0, 1.0, 1.0), 45);
         assert!(field.text_field() && field.text().is_empty() && !all[1].text_field());
+    }
+
+    #[test]
+    fn a_service_the_tunnel_did_not_list_asks_for_a_new_tunnel() {
+        assert!(unlisted::<u64>(&Err(DeviceError::Idevice("service not found".into()))));
+        assert!(!unlisted::<u64>(&Err(DeviceError::NotConnected)));
+        assert!(!unlisted(&Ok(1)));
     }
 }

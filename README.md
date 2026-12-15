@@ -109,7 +109,8 @@ Flows are JSON. Runs are kept in `build/anytap/` beside the flow for 3 days.
 | Several phones at once | Yes | Yes | No |
 | Captioned evidence sheet for a pull request | Yes | Yes | Yes |
 | App log, Amplitude events | Yes | Yes | Yes |
-| Pinch, dark mode | No | With `anytap runner` | Yes |
+| Pinch, two fingers, sideways, dark mode, clipboard, location, sliders and wheels | No | Yes (iOS 27; on iOS 26 all but several fingers and sideways, which go through `anytap runner`) | Yes |
+| A permission reset, Siri | No | With `anytap runner`, which `anytap` hands the flow to by itself | Yes |
 
 <details>
 <summary><strong>A flow for both iPhone and Android</strong></summary>
