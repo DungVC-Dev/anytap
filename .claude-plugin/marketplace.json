@@ -1,0 +1,14 @@
+{
+  "name": "anytap",
+  "owner": {
+    "name": "DungVC"
+  },
+  "description": "Test an app on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay, with screenshots and PR evidence.",
+  "plugins": [
+    {
+      "name": "anytap",
+      "source": "./",
+      "description": "Test an app on any phone: iPhone without Xcode, Android, iOS Simulator and CarPlay, with screenshots and PR evidence."
+    }
+  ]
+}
