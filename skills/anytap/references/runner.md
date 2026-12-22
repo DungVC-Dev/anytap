@@ -3,8 +3,9 @@
 Read this before running on a device. The flow format, selectors and timing rules are the
 ones in [simulator.md](simulator.md); only what differs on a device is listed here.
 
-An iPhone before iOS 26 needs no `runner` in the command: `anytap <flow.json>`, `anytap do …`,
-`check`, `serve`, `status`, `stop` and `lock` hand it to the runner by themselves (`--log` becomes `--app-log`;
+An iPhone before iOS 17 needs no `runner` in the command: `anytap <flow.json>`, `anytap do …`,
+`check`, `serve`, `status`, `stop` and `lock` hand it to the runner by themselves (iOS 17 to 25 too, for a
+request with a step the no-Xcode engine cannot take: see SKILL.md, "iOS 17 to 25") (`--log` becomes `--app-log`;
 `do --log` is refused: use `runner log`). Call `anytap runner` directly for what only it has
 (recording, appearance, content size, conditions, logs).
 

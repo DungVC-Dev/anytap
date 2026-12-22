@@ -76,7 +76,8 @@ PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/lo
 | Android 10+ phone or emulator | `adb` | Yes | No |
 | iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
 | iPhone, iOS 26, USB | Nothing (no touch: elements are pressed, scrolled and typed into through accessibility) | Yes | With `anytap runner` (Xcode) |
-| iPhone before iOS 26 | Xcode: `anytap` uses its XCUITest runner by itself | Yes | Yes |
+| iPhone, iOS 17 to 25, USB | Nothing to read any app and press in your debug builds (see below); Xcode for the rest, which `anytap` hands to its XCUITest runner by itself | Yes | With `anytap runner` (Xcode) |
+| iPhone before iOS 17 | Xcode: `anytap` uses its XCUITest runner by itself | Yes | Yes |
 | iOS Simulator | Xcode | Yes | With `anytap simulator` |
 | iPhone Duo | Xcode | Yes | Yes |
 | Android Auto, with an Android phone | Google's Desktop Head Unit | Yes | No |
@@ -90,7 +91,7 @@ Apple ships the Simulator and CarPlay tools with Xcode, so those targets need it
 ```mermaid
 flowchart LR
     A[AI agent] --> T[anytap]
-    T -->|USB| IP[iPhone, iOS 26+]
+    T -->|USB| IP[iPhone, iOS 17+]
     T -->|adb| AN[Android phone or emulator]
     T -->|Xcode| X[Simulator, CarPlay, older iPhones]
     IP --> R[PASS/FAIL + screenshots]
@@ -109,8 +110,37 @@ Flows are JSON. Runs are kept in `build/anytap/` beside the flow for 3 days.
 | Several phones at once | Yes | Yes | No |
 | Captioned evidence sheet for a pull request | Yes | Yes | Yes |
 | App log, Amplitude events | Yes | Yes | Yes |
-| Pinch, two fingers, sideways, dark mode, clipboard, location, sliders and wheels | No | Yes (iOS 27; on iOS 26 all but several fingers and sideways, which go through `anytap runner`) | Yes |
-| A permission reset, Siri | No | With `anytap runner`, which `anytap` hands the flow to by itself | Yes |
+| Sideways, dark mode, clipboard, location (a point or a route), a slow network, permissions | Yes | Yes (sideways on iOS 27; a permission reset with `anytap runner`) | Yes |
+| Pinch, two fingers, sliders and wheels | No | Yes (iOS 27; on iOS 26 all but several fingers and sideways, which go through `anytap runner`) | Yes |
+| A permission reset, Siri | A permission reset: yes | With `anytap runner`, which `anytap` hands the flow to by itself | Yes |
+
+<details>
+<summary><strong>iOS 17 to 25 without Xcode</strong></summary>
+
+These iPhones have neither the accessibility service anytap reads iOS 26 through nor touch from a Mac. anytap
+reads them through the service of Xcode's Accessibility Inspector, which comes with the developer disk image
+(`anytap devices` shows `engine=legacy`). New, and tried on one iPhone with iOS 18.5 so far. **Tried** there: reading,
+`wait`, `screenshot`, `launch`, dark mode, a slow network and a press. The rest marked \* is built the same way but has
+not run on a real iPhone yet:
+
+| | Your debug build (Xcode or a development profile) | Apple's apps, App Store and TestFlight apps |
+|---|:---:|:---:|
+| Read the screen (labels, ids, values, kinds), `wait`, `assert_*`, `dump` | Yes | Yes |
+| `launch`, `activate`, `terminate`, `open_url`\*, `screenshot` | Yes | Yes |
+| `set_appearance`, `set_condition`, `set_location` (a point or a route)\*, clipboard\* | Yes | Yes |
+| `tap_label`, `tap_first`, tap by id, `back`\*, `tap_alert`\*, `set_switch`\* | Yes | No |
+| `swipe` and `scroll_to` (a page at a time)\*, `set_slider`\*, `set_picker`\* | Yes | No |
+| `type_text`, `clear_text` (the field's value is set, no keyboard)\* | Yes | No |
+| `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, keys, buttons, `orientation` | No | No |
+
+- Presses go through accessibility actions, which iOS carries out only in apps built for debugging
+  (`get-task-allow`). In any other app they are ignored, so anytap refuses them up front and says why.
+- There are no element frames: a `dump` has no frame, and a step that needs a place on the screen needs touch.
+- Reading moves VoiceOver's cursor through the screen, as the Inspector does: a long list scrolls while it is read.
+  The cursor's outline is gone before every screenshot.
+- A request with a step this engine cannot take runs whole through `anytap runner` when Xcode is installed;
+  without Xcode it fails before it starts, listing each such step.
+</details>
 
 <details>
 <summary><strong>A flow for both iPhone and Android</strong></summary>
@@ -160,8 +190,9 @@ No. Describe the check; the agent writes and runs it.
 <details>
 <summary><strong>Does anything stay on my phone?</strong></summary>
 
-No app is installed on the iPhone or Android phone. Only `anytap runner`, for older iPhones and video, installs a
-test app.
+No app is installed on the iPhone or Android phone. Only `anytap runner`, for what an iPhone before iOS 26 cannot
+do without Xcode and for video, installs a test app. A flow's network condition ends with the flow; its location
+and appearance go back when the helper ends (5 minutes idle, or `anytap stop`).
 </details>
 
 <details>
