@@ -76,7 +76,7 @@ PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/lo
 | Android 10+ phone or emulator | `adb` | Yes | No |
 | iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
 | iPhone, iOS 26, USB | Nothing (no touch: elements are pressed, scrolled and typed into through accessibility) | Yes | With `anytap runner` (Xcode) |
-| iPhone, iOS 17 to 25, USB | Nothing to read any app and press in your debug builds (see below); Xcode for the rest, which `anytap` hands to its XCUITest runner by itself | Yes | With `anytap runner` (Xcode) |
+| iPhone, iOS 17 to 25, USB | **Limited and slow**, so prefer iOS 26 or 27. Nothing to read any app and press in your debug builds (see below); Xcode for the rest, which `anytap` hands to its XCUITest runner by itself | Yes | With `anytap runner` (Xcode) |
 | iPhone before iOS 17 | Xcode: `anytap` uses its XCUITest runner by itself | Yes | Yes |
 | iOS Simulator | Xcode | Yes | With `anytap simulator` |
 | iPhone Duo | Xcode | Yes | Yes |
@@ -115,26 +115,31 @@ Flows are JSON. Runs are kept in `build/anytap/` beside the flow for 3 days.
 | A permission reset, Siri | A permission reset: yes | With `anytap runner`, which `anytap` hands the flow to by itself | Yes |
 
 <details>
-<summary><strong>iOS 17 to 25 without Xcode</strong></summary>
+<summary><strong>iOS 17 to 25 without Xcode (limited)</strong></summary>
+
+> [!WARNING]
+> These iPhones are supported, but not well. A step is several times slower than on iOS 26 (a button: 2.1 s against
+> 0.3 s; a switch on and off: 10.6 s against 1.5 s), presses and typing reach only your debug builds, and there is no
+> long press, tap at a point or answer to a permission prompt. Use iOS 26 or 27 when you can, or Xcode with
+> `anytap runner`.
 
 These iPhones have neither the accessibility service anytap reads iOS 26 through nor touch from a Mac. anytap
 reads them through the service of Xcode's Accessibility Inspector, which comes with the developer disk image
-(`anytap devices` shows `engine=legacy`). New, and tried on one iPhone with iOS 18.5 so far. **Tried** there: reading,
-`wait`, `screenshot`, `launch`, dark mode, a slow network and a press. The rest marked \* is built the same way but has
-not run on a real iPhone yet:
+(`anytap devices` shows `engine=legacy`). Tried on one iPhone with iOS 18.5; steps marked \* have not run on one yet:
 
 | | Your debug build (Xcode or a development profile) | Apple's apps, App Store and TestFlight apps |
 |---|:---:|:---:|
 | Read the screen (labels, ids, values, kinds), `wait`, `assert_*`, `dump` | Yes | Yes |
-| `launch`, `activate`, `terminate`, `open_url`\*, `screenshot` | Yes | Yes |
-| `set_appearance`, `set_condition`, `set_location` (a point or a route)\*, clipboard\* | Yes | Yes |
-| `tap_label`, `tap_first`, tap by id, `back`\*, `tap_alert`\*, `set_switch`\* | Yes | No |
-| `swipe` and `scroll_to` (a page at a time)\*, `set_slider`\*, `set_picker`\* | Yes | No |
-| `type_text`, `clear_text` (the field's value is set, no keyboard)\* | Yes | No |
-| `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, keys, buttons, `orientation` | No | No |
+| `launch`, `activate`, `terminate`, `open_url`, `screenshot` | Yes | Yes |
+| `set_appearance`, `set_condition`, `set_location` (a point or a route)\*, clipboard | Yes | Yes |
+| `tap_label`, `tap_first`, tap by id, `back`, `tap_alert` (the app's own alerts), `set_switch` | Yes | No |
+| `swipe` and `scroll_to` (a page at a time), `set_slider`, `set_picker` | Yes | No |
+| `type_text`, `clear_text`, `press_key` `return` and `delete`, `dismiss_keyboard` (key by key on the phone's keyboard) | Yes | No |
+| `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, other keys, buttons, a system prompt, `orientation` | No | No |
 
 - Presses go through accessibility actions, which iOS carries out only in apps built for debugging
   (`get-task-allow`). In any other app they are ignored, so anytap refuses them up front and says why.
+- An element takes about 0.05 s to read and text is typed key by key (8 letters and a check: 7.6 s): a step takes 2 to 10 s, against 1 to 3 on iOS 26.
 - There are no element frames: a `dump` has no frame, and a step that needs a place on the screen needs touch.
 - Reading moves VoiceOver's cursor through the screen, as the Inspector does: a long list scrolls while it is read.
   The cursor's outline is gone before every screenshot.

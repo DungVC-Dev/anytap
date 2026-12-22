@@ -15,7 +15,7 @@ it from https://github.com/DungVC-Dev/anytap.
 | iPhone, iOS 27 or later, USB | `anytap` (below) |
 | iPhone, iOS 26, USB | `anytap` (below), through accessibility: no touch, see "iOS 26" below |
 | Android 10 or later, phone or emulator | `anytap` (below); read [references/android.md](references/android.md) |
-| iPhone, iOS 17 to 25, USB | `anytap` (below), through the Accessibility Inspector's service: reads any app, presses only in debug builds; see "iOS 17 to 25" below |
+| iPhone, iOS 17 to 25, USB | `anytap` (below), limited and slow (prefer an iPhone with iOS 26 or 27), through the Accessibility Inspector's service: reads any app, presses only in debug builds; see "iOS 17 to 25" below |
 | iPhone before iOS 17 | `anytap` takes it to `anytap runner` by itself (Xcode): same command and JSON |
 | A video, or a step only XCUITest has | `anytap runner` (Xcode), which `anytap` hands such a flow to by itself: [references/runner.md](references/runner.md) |
 | A booted iOS Simulator | `anytap … --device <its id>` (below; needs Xcode). It reads no text inside web pages |
@@ -109,11 +109,13 @@ anytap does these itself, with no Xcode, through the services Xcode's Device Hub
 | `set_condition` (`profile`: Network Link Conditioner's `3G`, `Edge`, `LTE`, `Very Bad Network`, `100% Loss`…, the phone's own such as `SlowNetwork3GGood`, or `off`; `condition`: `network` (default), `thermal`, `gpu`) | Yes | Yes |
 | `set_appearance`, `set_clipboard`, `assert_clipboard` | Yes | Yes |
 | `orientation` (portrait, portrait_upside_down, landscape_left, landscape_right) | Yes | runner |
-| `press_key`: a character (`"a"`, `"A"`), `home`, `end`, `page_up`, `page_down`, `forward_delete`, `f1`–`f12` | Yes | runner (its keys only) |
+| `press_key`: a character (`"a"`, `"A"`), `home`, `end`, `page_up`, `page_down`, `forward_delete`, `f1`–`f12` | Yes | `return` and `delete`; else runner (its keys only) |
 
+- A question in a bubble with an arrow (iOS 27's "Discard Changes") is no alert: `tap_label` its button.
 - `set_slider` steps as the slider does (UIKit: 10 %): without `tolerance` it stops at the nearest step.
-- `set_location` holds while anytap holds the phone; `anytap stop` (or 5 idle minutes) gives the iPhone its own
-  location back. Clear it when done.
+- `set_location` holds until `clear: true`, `anytap stop` or 5 idle minutes. Clear it when done. An app that is already
+  listening may show the old place until it asks again. A far place also moves the phone's clock (automatic time
+  zone), which can take minutes to come back: use places in its own time zone.
 - A flow that turned the phone ends upright. `set_clipboard`: an app may ask before it pastes.
 - A route moves the location a point a second in the background; the phone stays at its last point. A
   `set_condition` lasts until the flow (or `do`) ends, failed or not; a wrong `profile` lists the phone's own.
@@ -137,14 +139,19 @@ control requires iOS 27.0 or later"). anytap then acts through accessibility, on
   `tap_point` presses the smallest element at that point.
 - `swipe`, `scroll_to`, `pull_to_refresh`: the list under the swipe moves a page. `back` works.
 - `type_text` and `clear_text`: the field's text is set (the field must have the keyboard: tap it first, or
-  give a selector). `press_key` `delete` removes a character. `long_press` opens the element's context menu.
+  give a selector). `press_key` `delete` removes a character, `return` presses the
+  keyboard's Return. `long_press` opens the element's context menu.
 - Through `anytap runner`, by itself (above): `double_tap`, `press_button`, other keys, `key_combo`,
-  `dismiss_keyboard` without a `button`, a `drag` that holds (give `"hold": 0` for a plain one), and the "runner"
+  a `drag` that holds (give `"hold": 0` for a plain one), and the "runner"
   steps of the table.
+- `set_picker` on a SwiftUI wheel: iOS 26 gives rows by number only, so `option` is the row's number from 0.
 
 A view that reacts only to a touch, not to accessibility, does not answer a press: check the screen after it.
 
 ## iOS 17 to 25
+
+Supported, but not well: several times slower than iOS 26, and presses reach only debug builds. Say so to the user when
+their iPhone is one of these, and prefer an iPhone with iOS 26 or 27, or `anytap runner`, when there is one.
 
 `anytap devices` shows `engine=legacy`. anytap reads the app in front through the service of Xcode's
 Accessibility Inspector (labels, ids, values, kinds; ~25 ms an element), with no Xcode:
@@ -153,14 +160,16 @@ Accessibility Inspector (labels, ids, values, kinds; ~25 ms an element), with no
   `open_url`, `set_location`, `set_appearance`, `set_condition`, clipboard.
 - Only an app built for debugging (run from Xcode or signed for development): `tap_label`, `tap_first`, tap by
   `id`, `back`, `tap_alert`, `set_switch`, `swipe`/`scroll_to` (a page at a time), `set_slider`, `set_picker`,
-  `type_text`, `clear_text`. iOS ignores these actions in Apple's, App Store and TestFlight apps, so anytap
-  refuses them there and says so.
-- No frames: `dump` has none, and `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, keys,
+  `type_text`, `clear_text`, `press_key` `return` and `delete`, `dismiss_keyboard`. iOS ignores these actions in
+  Apple's, App Store and TestFlight apps, so anytap refuses them there and says so.
+- No frames: `dump` has none, and `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, other keys,
   buttons, `pull_to_refresh`, `edge_swipe`, `tap_nearest` and `orientation` need `anytap runner`.
 - A read moves VoiceOver's cursor through the screen: a long list scrolls while it is read.
-
-Tried on a real iPhone (iOS 18.5) so far: reading, `wait`, `screenshot`, `launch`, `set_appearance`, `set_condition` and a
-press. The other steps have not run on one yet: check the screen after them.
+- Text is typed key by key on the phone's keyboard (8 letters and a check: 7.6 s). A Telex keyboard or autocorrection changes it, and
+  the step then fails and says what the field holds.
+- A system prompt (a permission) can be read, not pressed, and covers every app until it is answered by hand or by
+  `anytap runner`.
+- Launch the app once and send all steps as one flow or as `do` calls on it: a step takes 2 to 10 s here.
 
 A request with a step this engine cannot take runs, whole, through `anytap runner` when Xcode is on the Mac
 (one `RUNNER step N: …` line says why); without Xcode it fails before it starts and lists every such step.
