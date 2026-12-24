@@ -23,11 +23,12 @@ differ, the license counts.
 
 These keep their own licenses and notices; nothing here claims them or limits what they grant:
 
-- [iphone-control](vendor/LICENSE-iphone-control) (MIT): parts of the iPhone engine.
-- [AXe](engines/vendor/AXe-LICENSE) (MIT), [idb](vendor/LICENSE-idb) (MIT) and [baguette](engines/vendor/baguette-LICENSE)
-  (Apache-2.0).
 - The Rust libraries listed in `bin/THIRD-PARTY.txt`.
 - The developer disk image in `ddi/` is Apple's.
+
+With Xcode 26.6 `anytap carplay` uses [baguette](https://github.com/tddworks/baguette) (Apache-2.0), which
+`anytap tools install` downloads from its own releases. It is a separate program and no part of anytap; with Xcode 27
+nothing uses it.
 
 ## Earlier versions
 

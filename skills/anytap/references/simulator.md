@@ -26,11 +26,10 @@ The engine is feature-agnostic: screen names, labels and assertions live only in
 JSON. Never edit the engine for one screen. Every action, `setup` key and CLI flag is in
 [simulator-usage.md](simulator-usage.md).
 
-CarPlay is the exception to the accessibility-only path: AXe/XCUITest cannot reach the car display,
-and `simctl io --display external` is destructive on iOS 27. `anytap carplay` uses `baguette` on a
-disposable `agent-tmp-*` simulator or the standalone CarPlay Simulator window on hardware. Display
-changes restart Simulator.app to clear its cached mode and are refused if a non-agent Simulator
-window is open. Project-specific display arming stays in the flow's `setup.carplay_arm_script`.
+CarPlay is a screen of its own: `anytap simulator` and XCUITest cannot reach it, and
+`simctl io --display external` is destructive on iOS 27. Use `anytap carplay` with a disposable
+`agent-tmp-*` simulator, or with Apple's CarPlay Simulator and an iPhone over USB:
+[carplay.md](carplay.md).
 
 ## Flow file
 

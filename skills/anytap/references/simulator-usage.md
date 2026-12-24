@@ -174,7 +174,7 @@ Supported actions:
   ["command"]}` selects all in a field; iPad and hardware-keyboard shortcuts.
 - `clear_text`: taps the text field a selector names (a caption with the same label is skipped;
   else the first text field on screen) near its trailing edge, selects all and deletes. The
-  iPhone fails if text is left; the Simulator, where AXe shows a placeholder as the value,
+  iPhone fails if text is left; the Simulator, where an empty field has its placeholder as the value,
   returns what the field shows afterwards as `value`.
 - On the iPhone, `type_text`, `press_key`, `key_combo` and `clear_text` need a focused field and
   say so otherwise (XCUITest would end the runner).
@@ -191,8 +191,9 @@ Supported actions:
   `volume_down` on the iPhone only.
 - `set_slider`: the slider matched by `id` or `label` (required on both engines) to `value` from
   0 to 1. On the iPhone it
-  lands within a few percent (0.7 read back 73 %). On the Simulator AXe refuses a slider whose
-  selector matches two nested elements, which SwiftUI often makes; move its thumb with `drag`.
+  lands within a few percent (0.7 read back 73 %). On the Simulator its
+  thumb is dragged until the slider says the value; one that does not say where it is fails:
+  move its thumb with `drag`.
 - iPhone only (the Simulator says why): `two_finger_tap` on a selector or `element_type`
   (`{"type": "two_finger_tap", "element_type": "Map"}` zooms a map out; `taps`, default 1),
   `two_finger_drag` (two fingers side by side: `{"type": "two_finger_drag", "dy": -0.25,
@@ -289,17 +290,13 @@ engine cannot do an action it fails with a message naming the one that can. Colu
 Selectors also take `enabled: false` to find a disabled control (`assert_count` with
 `"enabled": false, "max": 0` proves nothing on screen is disabled); `dump` marks disabled nodes.
 
-What the Simulator needs, measured on Xcode 27.0 with AXe 1.8 and iOS 27:
+What the Simulator needs, measured on Xcode 27 with iOS 26 and 27:
 
-- A switch flips only for a touch held ~0.3 s; AXe's taps, `--tap-style physical` included,
-  leave it alone. `set_switch` does this. AXe reports a switch as `CheckBox` on iOS 27 (it
-  accepts `Switch` too); a scroll view's scroll bars are `Slider`s, so `set_slider` skips them.
-- The back gesture, row swipe actions and edge swipes ignore `axe swipe` (a fling); the engine
-  sends them as `axe drag`, every touch move. Plain `swipe` without a selector is still a fling,
-  so scrolling keeps its momentum.
-- A key is dropped when AXe sends it right as a session opens or closes, like a tap: keys and
-  typed text go out in one `axe batch` with a sleep before and after (a lone `axe type` lost
-  the last character). iOS still applies smart punctuation: `'` and `"` arrive curly, and two
+- A switch may ignore a short tap; `set_switch` holds it ~0.3 s. A switch is a `CheckBox`
+  (`Switch` works too); a scroll view's scroll bars are `Slider`s, so `set_slider` skips them.
+- Plain `swipe` without a selector is a fling, so scrolling keeps its momentum.
+- Text with a character no US key types goes into the field at once instead of key by key.
+  iOS applies smart punctuation to typed keys: `'` and `"` arrive curly, and two
   spaces become ". ".
 - The status bar may be missing from the AX tree: prove a `status_bar` override with a
   `screenshot` (simctl shows `9:41` as `09:41`).
@@ -317,10 +314,8 @@ What the Simulator needs, measured on Xcode 27.0 with AXe 1.8 and iOS 27:
 - `push_notification` fails until the app has notification permission; the error says so.
 - `simctl pbcopy` exits 0 but leaves an iOS 27 simulator's pasteboard empty, so
   `set_clipboard` fails there with that message; use an Xcode 26 simulator or the iPhone.
-- `double_tap` sends both taps in one AXe session, which is a double tap only while AXe
-  delivers a touch in well under 0.3 s. On a slow Simulator (measured 0.73 s per touch event
-  right after a CoreSimulator restart) the two taps arrive as two single taps; prove double
-  taps on the iPhone, where XCUITest's `doubleTap()` has no such gap.
+- `double_tap` is a double tap only while the Simulator keeps up: right after a restart or
+  under heavy load the two taps may arrive as two single ones.
 
 Any tap or swipe may carry `"settle": true` (or a number of seconds, default 2.5): after the
 gesture the engine polls until two consecutive hierarchies match, then continues. It costs the
@@ -334,15 +329,13 @@ tap_first`), and otherwise lists the closest labels, so a wrong selector is fixe
 FAIL line alone. `tap_label` without `element_type` taps the one node of any type carrying
 the label when no Button does, and reports `fallback_type` in the results.
 
-Visual capture uses Simulator's native framebuffer rather than AXe. Passing
+Visual capture uses Simulator's native framebuffer. Passing
 flows capture nothing unless they contain `screenshot` or `motion`; passing
 `motion` frames are deleted by default. Set `keep_frames: true` only when the
 images themselves are needed. A failing run always keeps one screenshot and UI
 hierarchy for diagnosis.
 
-`post_delay` is capped at AXe's 10-second limit and the remainder is held by the
-runner, so a longer settle time is expressed directly rather than by chaining
-gestures. Prefer `pause` over a one-pixel `swipe` when a flow only needs to wait:
+`post_delay` holds any settle time directly; do not chain gestures for it. Prefer `pause` over a one-pixel `swipe` when a flow only needs to wait:
 a swipe can scroll the screen it was meant to leave alone.
 
 Selectors accept `label`, `label_contains`, `label_is_empty`, `id` (the
@@ -480,11 +473,8 @@ signed resource list; every file when the build is unsigned) and installs over i
 only when they differ (`NOTE installed the current build … over the older one (data kept)`, or
 `NOTE installed …: it was not on the simulator`). An unchanged build is not reinstalled. Start such a flow with `{"type": "launch"}`.
 
-If an `axe` call fails with a SimulatorKit/PrivateFrameworks error, the selected Xcode may need a
-newer AXe. `anytap tools` compares the version pinned in `vendor/tools.json` with the local
-copy under `~/.local/share/anytap/axe`; `anytap tools install axe` restores that exact verified pin and
-`anytap tools update axe` updates it only when the user requests that change. On
-Xcode 27 AXe also needs Device Hub running; the engine opens it when it is not.
+The engine needs Xcode and nothing else: no other program to install, no Simulator window.
+Device Hub is opened only for iPhone Duo poses.
 
 For a new task, generate the smallest temporary flow containing only its
 state/actions/assertions, then remove it after the run. Save reusable flows only

@@ -59,6 +59,20 @@ Then start a new session. `setup` adds the skills to Claude Code and Codex too: 
 
 ### 3. Ask for a check
 
+In Claude Code, `/anytap:` lists the commands (in any agent, asking in your own words does the same):
+
+| Command | What it does |
+|---|---|
+| `/anytap:test` | A screen or a flow on an iPhone or Android phone |
+| `/anytap:android` | The same, on Android only |
+| `/anytap:simulator` | On the iOS Simulator or iPhone Duo |
+| `/anytap:carplay` | Phone and CarPlay together |
+| `/anytap:auto` | Android Auto |
+| `/anytap:amplitude` | Amplitude events against a tracking plan |
+| `/anytap:evidence` | A captioned sheet of screenshots for a pull request |
+| `/anytap:review` | The videos of a recorded session |
+| `/anytap:devices` | What is plugged in and ready |
+
 > Open Settings on my Android phone, go to Connections and take a screenshot.
 
 > Run the login flow on every phone that is plugged in.
@@ -233,15 +247,7 @@ rm -rf ~/Library/Caches/anytap ~/.local/share/anytap
 [PolyForm Shield 1.0.0](LICENSE): use it, at work too, change it and pass it on, but do not make a competing product
 with it, by hand or with an AI. The source can be read; it is not open source. See [LICENSING.md](LICENSING.md).
 
-What it is built on keeps its own license:
+These keep their own license:
 
-- [iphone-control](https://github.com/Derrors/iphone-control): the iPhone engine. MIT; see
-  [`vendor/LICENSE-iphone-control`](vendor/LICENSE-iphone-control).
-- [AXe](https://github.com/cameroncooke/AXe) by Cameron Cooke: the Simulator. MIT; see
-  [`engines/vendor/AXe-LICENSE`](engines/vendor/AXe-LICENSE).
-- [idb](https://github.com/facebook/idb) by Meta: how the Simulator takes touches. MIT; see
-  [`vendor/LICENSE-idb`](vendor/LICENSE-idb).
-- [baguette](https://github.com/tddworks/baguette) by TDDWorks: CarPlay, and touches before Xcode 27. Apache-2.0; see
-  [`engines/vendor/baguette-LICENSE`](engines/vendor/baguette-LICENSE).
 - The Rust libraries: [`bin/THIRD-PARTY.txt`](bin/THIRD-PARTY.txt).
 - The developer disk image in [`ddi/`](ddi/) is Apple's.

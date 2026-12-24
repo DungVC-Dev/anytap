@@ -11,20 +11,25 @@ anytap carplay doctor --target sim [--udid agent-tmp-...]
 anytap carplay doctor --target hardware [--device <name-or-udid>]
 ```
 
-Doctor is read-only and prints `OK`, `WARN`, or `FAIL` with a fix. Simulator runs require Xcode
-26.6's `Simulator.app`, an iOS 26.5 runtime by default, a disposable simulator named
-`agent-tmp-*`, an armed CarPlay display, and `baguette`. The launcher resolves
+Doctor is read-only and prints `OK`, `WARN`, or `FAIL` with a fix. Simulator runs use a disposable
+simulator named `agent-tmp-*`; the launcher refuses every other one, so do not reuse a person's.
+
+**Xcode 27** (no Simulator.app): nothing to arm or install. The run boots the simulator, attaches a
+car to its TV-out screen and leaves it attached for the next run; a car that does not come up gets one
+reboot. The size is always 720×480 (`720x480@1`, the default there); a flow that asks for another
+one fails and says so. Coordinates from 0 through 1 fit every size. To take the car away, reboot the
+simulator.
+
+**Xcode 26.6** at `/Applications/Xcode.app`: its `Simulator.app`, an iOS 26.5 runtime by default, an armed CarPlay display, and `baguette`. The launcher resolves
 `ANYTAP_BAGUETTE`, `$ANYTAP_BAGUETTE_DIR/baguette`, the pinned copy under
 `~/.local/share/anytap/baguette`, `$ANYTAP_BIN_DIR/baguette`, `~/.local/bin`, then `PATH`. Install a
-missing pin with `anytap tools install baguette`; doctor never installs it. Xcode 27 Device Hub
-has no CarPlay.
+missing pin with `anytap tools install baguette`; doctor never installs it.
 For an iOS 27 runtime, point `setup.carplay_arm_script` at the project's iOS-27 arming script.
-Only one Simulator.app and one CarPlay window may run at once. The launcher refuses every simulator
-whose name does not start with `agent-tmp-`; do not reuse a person's simulator. It opens menus only
+Only one Simulator.app and one CarPlay window may run at once. The launcher opens menus only
 through System Events and never sends mouse clicks to Simulator.app.
 
 Never run `xcrun simctl io ... screenshot --display external`: on iOS 27 it remodes TVOut and
-restarts CarPlay. AXe and XCUITest cannot see the car framebuffer either.
+restarts CarPlay. `anytap simulator` and XCUITest cannot see the car framebuffer either.
 
 Hardware runs need Apple's standalone CarPlay Simulator from Additional Tools, an unlocked iPhone
 over USB, and a DEV/STG build with the right CarPlay entitlement. Quit and relaunch the whole
@@ -42,7 +47,7 @@ Cases marked 🚗 need a video-capable Apple CarPlay Simulator profile or a real
 
 ## Displays
 
-The flow default is `widescreen`. Override one run with exactly one display:
+With Xcode 27 there is one size, 720×480. With Xcode 26.6 the flow default is `widescreen`. Override one run with exactly one display:
 
 ```sh
 anytap carplay run flow.json --target sim --display widescreen
@@ -77,7 +82,8 @@ modifies project scripts.
 
 ## Actions
 
-Simulator car input uses one persistent `baguette input --display carplay` session, sends a warm-up
+A `car_tap` does not check that anything changed: follow it with `car_wait_stable` and look at the
+picture. With Xcode 26.6 car input uses one persistent `baguette input --display carplay` session, sends a warm-up
 event, and heals/retries once if input fails. Coordinates can be display pixels or normalized
 numbers from 0 through 1.
 
@@ -88,8 +94,22 @@ numbers from 0 through 1.
 {"surface":"car","type":"car_wait_stable","name":"Loaded shelves","timeout":8}
 ```
 
-On hardware, `car_tap`, `car_screenshot`, `car_wait_stable`, `carplay_connect`, and
-`carplay_disconnect` are supported. Taps are relative to the CarPlay Simulator window. macOS window
+Apple's CarPlay Simulator app also takes the buttons around its screen:
+
+```json
+{"surface":"car","type":"carplay_connect","name":"Plug in","timeout":20}
+{"surface":"car","type":"car_press","name":"Back","button":"back"}
+{"surface":"car","type":"car_press","name":"Choose","button":"select"}
+```
+
+`button` is `carplay`, `back`, `home`, `siri`, `up`, `down`, `left`, `right`, `select` (the knob), `play`, `pause`,
+`previous` or `next`. A press needs no pointer, except `select`. `car_tap` and `car_swipe` are in the window's points (or parts of it
+from 0 to 1): they bring that window to the front, use the Mac's pointer for a moment, then put both back, so do not
+use the mouse during a run. The app that runs anytap needs Accessibility and Screen Recording permission. The app keeps
+a window for each iPhone it has seen; anytap uses the one with the name of the flow's iPhone.
+
+Phone steps on hardware go through anytap's own engine and need no runner; `"engine":"runner"` under `app` sends them
+through XCUITest. macOS window
 capture is black for protected video; that is not proof that the car got no picture. For a cast/HLS
 case, fetch `live.m3u8`, `init.mp4`, and the newest segment from the iPhone's 169.254 address,
 concatenate init + segment, and extract one frame with ffmpeg as the product runbook describes.

@@ -1352,7 +1352,7 @@ private extension FlowRunner {
         return node.cell.map { $0.insetBy(dx: -8, dy: -8).contains(centre) } ?? true
     }
 
-    // AXe names (Simulator flows) mapped onto XCUIElement types.
+    // The names of Simulator flows mapped onto XCUIElement types.
     func typeMatches(_ actual: String, _ expected: String) -> Bool {
         switch expected {
         case "RadioButton": return ["Button", "RadioButton"].contains(actual)

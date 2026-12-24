@@ -41,7 +41,7 @@ the full multi-line report.
 - **Other apps:** add `"app": "<bundle id>"` to an action to drive Settings,
   Shortcuts or SpringBoard from that step on; `activate` / `launch` / `terminate`
   act on the current app. Permission alerts are looked up on SpringBoard (XCUITest reports
-  them as `Alert` on iOS 26, where AXe on the Simulator says `Sheet`); `screenshot` taps a
+  them as `Alert` on iOS 26, where the Simulator says `Sheet`); `screenshot` taps a
   declared one away first, as on the Simulator.
 - **A screen that cannot be read proves nothing.** `wait_absent`, `assert_absent`, `assert_count` and `wait_change` fail with
   "the screen could not be read: …" when no read worked, an app that no longer runs included: after `terminate` there
