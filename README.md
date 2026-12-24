@@ -8,7 +8,7 @@
     <img alt="iOS 27 or later" src="https://img.shields.io/badge/iOS-27%2B-147EFB?style=flat-square&logo=ios&logoColor=white">
     <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
     <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-engine-B7410E?style=flat-square&logo=rust&logoColor=white">
-    <a href="#license-and-credits"><img alt="License and credits" src="https://img.shields.io/badge/license-see%20credits-6E7781?style=flat-square"></a>
+    <a href="LICENSE"><img alt="License: PolyForm Shield 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-6E7781?style=flat-square"></a>
   </p>
 
   <p>
@@ -75,8 +75,8 @@ PASS task=login device=SM-S931B total=2.6s artifacts=file:///…/build/anytap/lo
 |---|---|:---:|:---:|
 | Android 10+ phone or emulator | `adb` | Yes | No |
 | iPhone, iOS 27+, USB | Nothing | Yes | With `anytap runner` (Xcode) |
-| iPhone, iOS 26, USB | Nothing (no touch: elements are pressed, scrolled and typed into through accessibility) | Yes | With `anytap runner` (Xcode) |
-| iPhone, iOS 17 to 25, USB | **Limited and slow**, so prefer iOS 26 or 27. Nothing to read any app and press in your debug builds (see below); Xcode for the rest, which `anytap` hands to its XCUITest runner by itself | Yes | With `anytap runner` (Xcode) |
+| iPhone, iOS 26, USB | Nothing | Yes | With `anytap runner` (Xcode) |
+| iPhone, iOS 17 to 25, USB | Nothing (tried on iOS 18.5, see below); prefer iOS 26 or 27 when you can | Yes | With `anytap runner` (Xcode) |
 | iPhone before iOS 17 | Xcode: `anytap` uses its XCUITest runner by itself | Yes | Yes |
 | iOS Simulator | Xcode | Yes | With `anytap simulator` |
 | iPhone Duo | Xcode | Yes | Yes |
@@ -106,45 +106,49 @@ Flows are JSON. Runs are kept in `build/anytap/` beside the flow for 3 days.
 | | Android | iPhone | Simulator, CarPlay |
 |---|:---:|:---:|:---:|
 | Tap, type, swipe, scroll, check, screenshot | Yes | Yes | Yes |
-| Typing beyond a US keyboard (Vietnamese…) | Yes | Not yet | Yes |
+| Typing beyond a US keyboard (Vietnamese…) | Yes | Before iOS 27 | Yes |
 | Several phones at once | Yes | Yes | No |
 | Captioned evidence sheet for a pull request | Yes | Yes | Yes |
 | App log, Amplitude events | Yes | Yes | Yes |
-| Sideways, dark mode, clipboard, location (a point or a route), a slow network, permissions | Yes | Yes (sideways on iOS 27; a permission reset with `anytap runner`) | Yes |
-| Pinch, two fingers, sliders and wheels | No | Yes (iOS 27; on iOS 26 all but several fingers and sideways, which go through `anytap runner`) | Yes |
+| Sideways, dark mode, clipboard, location (a point or a route), a slow network, permissions | Yes | Yes (sideways from iOS 26; a permission reset with `anytap runner`) | Yes |
+| Pinch, two fingers, sliders and wheels | No | Yes (sideways from iOS 26) | Yes |
 | A permission reset, Siri | A permission reset: yes | With `anytap runner`, which `anytap` hands the flow to by itself | Yes |
 
 <details>
-<summary><strong>iOS 17 to 25 without Xcode (limited)</strong></summary>
+<summary><strong>An iPhone without the cable (Wi-Fi)</strong></summary>
 
-> [!WARNING]
-> These iPhones are supported, but not well. A step is several times slower than on iOS 26 (a button: 2.1 s against
-> 0.3 s; a switch on and off: 10.6 s against 1.5 s), presses and typing reach only your debug builds, and there is no
-> long press, tap at a point or answer to a permission prompt. Use iOS 26 or 27 when you can, or Xcode with
-> `anytap runner`.
+Pair the Mac and the iPhone once, over the cable; Xcode is not needed:
 
-These iPhones have neither the accessibility service anytap reads iOS 26 through nor touch from a Mac. anytap
-reads them through the service of Xcode's Accessibility Inspector, which comes with the developer disk image
-(`anytap devices` shows `engine=legacy`). Tried on one iPhone with iOS 18.5; steps marked \* have not run on one yet:
+```bash
+anytap wifi                       # with the cable in; then pull it
+anytap do '…' --device "My iPhone"
+anytap wifi --forget --device "My iPhone"
+```
 
-| | Your debug build (Xcode or a development profile) | Apple's apps, App Store and TestFlight apps |
-|---|:---:|:---:|
-| Read the screen (labels, ids, values, kinds), `wait`, `assert_*`, `dump` | Yes | Yes |
-| `launch`, `activate`, `terminate`, `open_url`, `screenshot` | Yes | Yes |
-| `set_appearance`, `set_condition`, `set_location` (a point or a route)\*, clipboard | Yes | Yes |
-| `tap_label`, `tap_first`, tap by id, `back`, `tap_alert` (the app's own alerts), `set_switch` | Yes | No |
-| `swipe` and `scroll_to` (a page at a time), `set_slider`, `set_picker` | Yes | No |
-| `type_text`, `clear_text`, `press_key` `return` and `delete`, `dismiss_keyboard` (key by key on the phone's keyboard) | Yes | No |
-| `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, other keys, buttons, a system prompt, `orientation` | No | No |
+- iOS 17 or later. Both must be on the same network, one that lets devices see each other (guest networks often do not),
+  and the iPhone unlocked.
+- An iPhone on Wi-Fi is used only when `--device` names it. `anytap devices` shows `wifi=not-paired` for one on the cable
+  that is still to be paired, and `link=wifi` for one without the cable.
+- It is slower than the cable: about 1.5 times for a flow, and 10 s more for the first command.
+- `anytap runner` (Xcode) needs the cable.
 
-- Presses go through accessibility actions, which iOS carries out only in apps built for debugging
-  (`get-task-allow`). In any other app they are ignored, so anytap refuses them up front and says why.
-- An element takes about 0.05 s to read and text is typed key by key (8 letters and a check: 7.6 s): a step takes 2 to 10 s, against 1 to 3 on iOS 26.
-- There are no element frames: a `dump` has no frame, and a step that needs a place on the screen needs touch.
-- Reading moves VoiceOver's cursor through the screen, as the Inspector does: a long list scrolls while it is read.
-  The cursor's outline is gone before every screenshot.
-- A request with a step this engine cannot take runs whole through `anytap runner` when Xcode is installed;
-  without Xcode it fails before it starts, listing each such step.
+</details>
+
+<details>
+<summary><strong>iOS 17 to 25 without Xcode</strong></summary>
+
+Taps, long presses, swipes, drags, pinches, typing and buttons are real touches and keys, in any app, Apple's too
+(`anytap devices` shows `engine=legacy`). Tried on one iPhone with iOS 18.5. What differs from iOS 26:
+
+- A text is found as it is written on the screen: `Wi-Fi`, not `Wi-Fi, Home`. A button without a text, an `id`, a value
+  or a proof that something is absent takes a slower look (2 to 5 s).
+- Text that the phone's keyboard would change (Telex, Vietnamese) is pasted: anytap answers iOS's "Allow Paste" and puts
+  the clipboard back.
+- `back` taps the back button, and a swipe up from the bottom edge presses Home: these iPhones take no swipe from there.
+- The first run after the iPhone restarted takes about 15 s more and needs the internet: Apple's developer disk image is
+  put on it (downloaded once, 20 MB).
+- `set_slider` and `set_picker` work only in your debug builds; `orientation` and a video need `anytap runner` (Xcode),
+  which `anytap` hands the flow to by itself.
 </details>
 
 <details>
@@ -174,6 +178,7 @@ Run by hand: `anytap flow.json --device all`.
 | Command | Purpose |
 |---|---|
 | `anytap <flow.json>`, `anytap do` | Run a flow, or a few steps |
+| `anytap suite <folder>` | Run every flow of a folder, with a JUnit file for CI |
 | `anytap devices`, `check`, `stop`, `lock` | Phones |
 | `anytap auto` | Android Auto |
 | `anytap simulator`, `carplay`, `runner` | The Xcode engines |
@@ -225,7 +230,10 @@ rm -rf ~/Library/Caches/anytap ~/.local/share/anytap
 
 ## License and credits
 
-This repository does not currently declare a project-wide license. What it is built on keeps its own:
+[PolyForm Shield 1.0.0](LICENSE): use it, at work too, change it and pass it on, but do not make a competing product
+with it, by hand or with an AI. The source can be read; it is not open source. See [LICENSING.md](LICENSING.md).
+
+What it is built on keeps its own license:
 
 - [iphone-control](https://github.com/Derrors/iphone-control): the iPhone engine. MIT; see
   [`vendor/LICENSE-iphone-control`](vendor/LICENSE-iphone-control).

@@ -28,7 +28,7 @@ struct Trail {
     ]
     // fast_device's TRAIL_GESTURES and fast_ui_map.GESTURE_KEYS.
     static let gestureKinds: Set<String> = [
-        "tap_label", "tap_first", "tap_nearest", "tap_point", "long_press", "swipe", "scroll_to",
+        "tap_label", "tap_first", "tap_nearest", "tap_point", "tap_text", "long_press", "swipe", "scroll_to",
         "type_text", "launch", "activate", "terminate", "open_url", "double_tap", "drag", "edge_swipe", "pinch",
         "rotate", "orientation", "press_key", "press_button", "set_slider", "set_picker", "shake", "two_finger_tap",
         "two_finger_drag", "key_combo", "clear_text",
@@ -107,6 +107,10 @@ struct Trail {
         if let start { append(start) }
         var kept: [String: Any] = ["type": action["type"] ?? ""]
         for key in Trail.gestureKeys where action[key] != nil { kept[key] = action[key] }
+        // The words on a button; those of type_text are the user's, a password perhaps, and stay out.
+        if action["type"] as? String == "tap_text" {
+            for key in ["text", "text_contains"] where action[key] != nil { kept[key] = action[key] }
+        }
         entries.append(.gesture(kept, fresh: start != nil))
         touched = false
         before = nil

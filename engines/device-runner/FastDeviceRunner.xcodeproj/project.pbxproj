@@ -14,6 +14,7 @@
 		5DC12CF5DB426166C4AB98FF /* Quiescence.swift in Sources */ = {isa = PBXBuildFile; fileRef = F21D79583A6E45149420453D /* Quiescence.swift */; };
 		A7E157FDCB076B8CFC21E10C /* Gestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C6C48F9FC1E7D07FCC76FC /* Gestures.swift */; };
 		D0E977F76877FF6F052F969D /* Trail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A0F7544D460CEB48C710A5 /* Trail.swift */; };
+		DC35775C98A7DF564BD2A0EF /* ScreenText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BF462A8EB5F4EA189C62B7 /* ScreenText.swift */; };
 		EEAF213EA65D1CECD99CB900 /* RequestServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D76808729E0532787CD5E5 /* RequestServer.swift */; };
 /* End PBXBuildFile section */
 
@@ -22,6 +23,7 @@
 		0D237A099A0325E354484FEC /* PromptRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptRules.swift; sourceTree = "<group>"; };
 		12A0F7544D460CEB48C710A5 /* Trail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trail.swift; sourceTree = "<group>"; };
 		44D76808729E0532787CD5E5 /* RequestServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestServer.swift; sourceTree = "<group>"; };
+		48BF462A8EB5F4EA189C62B7 /* ScreenText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenText.swift; sourceTree = "<group>"; };
 		9046CAECC30BA5BCF9304A30 /* Settle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settle.swift; sourceTree = "<group>"; };
 		D63E79C1198B8D08F6671256 /* Requests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Requests.swift; sourceTree = "<group>"; };
 		EA8ECD181464F151DF4C200B /* FastDeviceUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FastDeviceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -55,6 +57,7 @@
 				F21D79583A6E45149420453D /* Quiescence.swift */,
 				D63E79C1198B8D08F6671256 /* Requests.swift */,
 				44D76808729E0532787CD5E5 /* RequestServer.swift */,
+				48BF462A8EB5F4EA189C62B7 /* ScreenText.swift */,
 				9046CAECC30BA5BCF9304A30 /* Settle.swift */,
 				12A0F7544D460CEB48C710A5 /* Trail.swift */,
 			);
@@ -122,6 +125,7 @@
 				5DC12CF5DB426166C4AB98FF /* Quiescence.swift in Sources */,
 				EEAF213EA65D1CECD99CB900 /* RequestServer.swift in Sources */,
 				53FA7060BE19D590624711EA /* Requests.swift in Sources */,
+				DC35775C98A7DF564BD2A0EF /* ScreenText.swift in Sources */,
 				3E98FE0D56B6130E44239B75 /* Settle.swift in Sources */,
 				D0E977F76877FF6F052F969D /* Trail.swift in Sources */,
 			);

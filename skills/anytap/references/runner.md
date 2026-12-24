@@ -43,6 +43,18 @@ the full multi-line report.
   act on the current app. Permission alerts are looked up on SpringBoard (XCUITest reports
   them as `Alert` on iOS 26, where AXe on the Simulator says `Sheet`); `screenshot` taps a
   declared one away first, as on the Simulator.
+- **A screen that cannot be read proves nothing.** `wait_absent`, `assert_absent`, `assert_count` and `wait_change` fail with
+  "the screen could not be read: …" when no read worked, an app that no longer runs included: after `terminate` there
+  is nothing to check.
+- **`back` waits for the screen to rest, swipes, and looks**: it passes when another page is there (another title, or words
+  of the old page gone), swipes again when the page only moved, and fails after 3 swipes. A screen that cannot be read
+  or never rests after the swipe is a failure, not a pass.
+- **`launch` waits until the layout has not moved for 0.6 s** (2.5 s at most), as rows can load late. A target that keeps
+  moving is not touched. When `expect` fails and the target lies elsewhere by then, the error says so: something else may
+  have been pressed.
+- **An app that crashes fails the run**, whatever its steps saw, and the line names it: `app_ended=<bundle id>
+  crash=file://….ips (EXC_BREAKPOINT (SIGTRAP): …Fatal error: …)`. The report is in the run's folder; read it before a
+  rerun. `app_ended` alone: the app went away and iOS wrote no report in 5 s.
 - Supported actions: `wait`, `wait_absent`, `assert_absent`, `tap_label`,
   `tap_first`, `tap_nearest`, `tap_point`, `long_press`, `double_tap`, `drag`, `edge_swipe`,
   `swipe` (points or `direction`), `scroll_to`, `type_text`, `press_key`, `key_combo`,
@@ -81,8 +93,8 @@ Checked on an iPhone 15 Plus with iOS 26.6.1 (AssistiveTouch on):
   under test; the status bar briefly shows a "◀ FastDeviceUITests" back link.
 - **`open_url`** goes to the system handler (`https://` opens Safari, `App-prefs:` Settings),
   like `simctl openurl`.
-- **Notification Center or banners on screen** make XCTest wait ~15 s, up to 4 times, before
-  each event, which can outlast the ~48 s request timeout. Close Notification Center with
+- **Notification Center or banners on screen** can make XCTest wait ~15 s, up to 4 times, before
+  each event (seen on iOS 26.6.1; not on iOS 27.2.1), which can outlast the ~48 s request timeout. Close Notification Center with
   `press_button` `home`, not `edge_swipe` `bottom`.
 - **A Home Screen context menu** (after `long_press` on an icon) keeps SpringBoard from going
   idle: run those steps with `--no-idle-wait` / `"wait_for_idle": false`.

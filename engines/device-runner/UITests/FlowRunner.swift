@@ -9,6 +9,8 @@ import XCTest
 // Selectors and action names mirror the Simulator engine so one flow runs on both.
 final class FlowRunner: XCTestCase {
     struct Failure: Error { let message: String }
+    // The screen could not be read at all: neither "it is there" nor "it is not" can be said.
+    struct Unreadable: Error { let message: String }
 
     struct Node {
         let label: String
@@ -49,13 +51,22 @@ final class FlowRunner: XCTestCase {
     private var promptEntries: [Any] = []
     private var dismissed: [[String: String]] = []
     private var lastLabels: [String] = []
+    // Why the last read failed; empty when it worked.
+    private var unreadable = ""
+    // The app of the last read that worked, until a step ends it: when it no longer runs, it died by itself.
+    private var alive = ""
     private var screenBounds = CGRect.infinite
     private var inlineScreenshots = false
     private var screenshots: [[String: String]] = []
     // What the request saw and did, for the screen map (Trail.swift), and the bundle id of
     // `current`, which XCUIApplication does not expose.
     private var trail = Trail()
+    // Something of this step went to the phone, or may have: sending the step again could do it twice.
+    private var sent = false
     private var currentBundleID = ""
+    // The element this step touched, as last read before the touch, and the title of the screen read last.
+    private var aimed: Node?
+    private var screenTitle = ""
     // A flow that turned the iPhone sideways turns it back when it ends.
     private var orientationChanged = false
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -79,6 +90,7 @@ final class FlowRunner: XCTestCase {
         }
         if !dismissed.isEmpty { report["dismissed"] = dismissed }
         report["trail"] = trail.finish()
+        report["app_ended"] = endedApp()
         attachText("zz_result.json", json(report))
     }
 
@@ -102,6 +114,7 @@ final class FlowRunner: XCTestCase {
             var response = handle(request.body, isStopped: &isStopped)
             response["screenshots"] = screenshots
             response["trail"] = trail.finish()
+            response["app_ended"] = endedApp()
             if !dismissed.isEmpty { response["dismissed"] = dismissed }
             request.reply(json(response, pretty: false))
         }
@@ -121,6 +134,13 @@ private extension FlowRunner {
         XCUIDevice.shared.perform(selector)
     }
 
+    // The app that died since it was last read, told once: the Mac then looks for its crash report.
+    func endedApp() -> String? {
+        guard !alive.isEmpty, alive == currentBundleID, let current, current.state == .notRunning else { return nil }
+        defer { alive = "" }
+        return alive
+    }
+
     func handle(_ body: Data, isStopped: inout Bool) -> [String: Any] {
         // A request taps only the prompts it declares itself: labels from an earlier flow
         // would otherwise answer a prompt that a later `do` meant to look at.
@@ -133,6 +153,7 @@ private extension FlowRunner {
                 throw Failure(message: "request needs an op")
             }
             // A `do` goes on from the screen the previous one ended on; a flow starts clean.
+            sent = false
             trail.start(carry: operation == "action" || operation == "actions", now: Date().timeIntervalSinceReferenceDate)
             promptEntries = request["optional_permission_labels"] as? [Any] ?? []
             let skipIdle = (request["wait_for_idle"] as? Bool) == false
@@ -165,8 +186,9 @@ private extension FlowRunner {
                 throw Failure(message: "unknown op '\(operation)'")
             }
         } catch {
+            let touched = sent  // the read below may answer a prompt
             if current != nil { _ = snapshotNodes() }
-            return ["status": "fail", "error": message(error), "labels": lastLabels].merging(idleNote) { first, _ in first }
+            return ["status": "fail", "error": message(error), "touched": touched, "labels": lastLabels].merging(idleNote) { first, _ in first }
         }
     }
 
@@ -180,8 +202,9 @@ private extension FlowRunner {
                     results.append(["step": index].merging(result) { first, _ in first })
                 }
             } catch {
+                let touched = sent  // the read below may answer a prompt
                 if current != nil { _ = snapshotNodes() }
-                return ["status": "fail", "step": index, "error": message(error), "results": results, "labels": lastLabels]
+                return ["status": "fail", "step": index, "error": message(error), "touched": touched, "results": results, "labels": lastLabels]
             }
         }
         if !Requests.endsWithRead(actions.last ?? [:]) { finalRead() }
@@ -238,7 +261,7 @@ private extension FlowRunner {
         } catch {
             capture("failure")
             if let current { attachText("failure-ui.txt", current.debugDescription) }
-            return ["status": "fail", "step": step, "error": message(error), "results": results, "labels": lastLabels]
+            return ["status": "fail", "step": step, "error": message(error), "touched": sent, "results": results, "labels": lastLabels]
                 .merging(idleNote) { first, _ in first }
         }
     }
@@ -249,9 +272,11 @@ private extension FlowRunner {
     // Runs one action; a gesture that succeeded joins the screen map's trail.
     func execute(_ action: [String: Any], index: Int) throws -> [String: Any]? {
         actionIssue = nil
+        aimed = nil
         isRunningAction = true
         defer { isRunningAction = false }
         trail.startAction()
+        sent = false
         let result: [String: Any]?
         do {
             result = try perform(action, index: index)
@@ -275,10 +300,12 @@ private extension FlowRunner {
         if let expected = action["expect"] as? [String: Any], result?["optional_missing"] == nil {
             do {
                 _ = try waitNodes(number(action["expect_timeout"]) ?? 2) { nodes in nodes.contains { self.matches($0, expected) } }
+            } catch let error as Unreadable {
+                throw error
             } catch {
                 let shown = (try? JSONSerialization.data(withJSONObject: expected, options: [.sortedKeys]))
                     .flatMap { String(data: $0, encoding: .utf8) } ?? "\(expected)"
-                throw Failure(message: "step \(index): expected \(shown) after \(kind); visible labels: \(lastLabels)")
+                throw Failure(message: "step \(index): expected \(shown) after \(kind)\(movedNote()); visible labels: \(lastLabels)")
             }
         }
         return result
@@ -301,6 +328,7 @@ private extension FlowRunner {
             app.launch()
             awaitForeground(app)
         case "terminate":
+            alive = ""
             app.terminate()
         case "wait":
             _ = try waitNodes(timeout) { nodes in nodes.contains { self.matches($0, action) } }
@@ -309,8 +337,10 @@ private extension FlowRunner {
         case "wait_absent":
             do {
                 _ = try waitNodes(timeout) { nodes in !nodes.contains { self.matches($0, action) } }
+            } catch let error as Unreadable {
+                throw error
             } catch {
-                throw Failure(message: "'\(action["label"] ?? "selector")' is still on screen after \(timeout)s; visible labels: \(lastLabels)")
+                throw Failure(message: "'\(action["label"] ?? "selector")' is still on screen after \(timeout)s; visible labels: \(lastLabels)\(readNote)")
             }
         case "assert_absent":
             let deadline = Date().addingTimeInterval(number(action["seconds"]) ?? 3)
@@ -356,7 +386,7 @@ private extension FlowRunner {
                 } else if kind == "double_tap" {
                     doubleTap(target.frame.midX, target.frame.midY, postDelay)
                 } else {
-                    tap(target.frame.midX, target.frame.midY, postDelay)
+                    try tap(target.frame.midX, target.frame.midY, postDelay)
                 }
                 if let expected = selector["element_type"] as? String, !typeMatches(target.type, expected) {
                     return ["fallback_type": target.type]
@@ -372,11 +402,11 @@ private extension FlowRunner {
                 throw Failure(message: "no node matched tap_first at action \(index)")
             }
             let node = try settled(found, first)
-            tap(node.frame.midX, node.frame.midY, postDelay)
+            try tap(node.frame.midX, node.frame.midY, postDelay)
         case "tap_nearest":
             try tapNearest(action, timeout: timeout, postDelay: postDelay)
         case "tap_point":
-            tap(number(action["x"]) ?? 0, number(action["y"]) ?? 0, postDelay)
+            try tap(number(action["x"]) ?? 0, number(action["y"]) ?? 0, postDelay)
         case "swipe":
             // On an element (a row to swipe-delete) the swipe stays inside its frame.
             let area = hasSelector(action) ? try resolveNode(action, timeout: timeout).frame : nil
@@ -409,6 +439,7 @@ private extension FlowRunner {
             } else {
                 try requireKeyboardFocus(app, kind)
             }
+            sent = true
             app.typeText(text)
             Thread.sleep(forTimeInterval: postDelay)
         case "dismiss_keyboard":
@@ -438,7 +469,7 @@ private extension FlowRunner {
                 throw Failure(message: "set_slider needs percent 0-100 (or value 0-1)")
             }
             let slider = try query(action, in: app.sliders, type: "Slider", timeout: timeout)
-            trail.touch()
+            touching()
             slider.adjust(toNormalizedSliderPosition: CGFloat(percent / 100))
             Thread.sleep(forTimeInterval: postDelay)
             let value = (slider.value as? String) ?? ""
@@ -465,7 +496,7 @@ private extension FlowRunner {
                     throw Failure(message: "no picker wheel \(wheelIndex) on screen; visible labels: \(lastLabels)")
                 }
             }
-            trail.touch()
+            touching()
             // A value the wheel does not have is a UI Automation failure that ends the whole test,
             // and the persistent runner with it (XCTExpectFailure does not stop that); the launcher
             // then reports XCTest's message, which lists the wheel's values.
@@ -475,6 +506,10 @@ private extension FlowRunner {
             guard shown == option || shown.hasPrefix(option + " ") else {
                 throw Failure(message: "set_picker could not turn the wheel to '\(option)'; it shows '\(shown)' (use the wheel's own text, such as '07')")
             }
+        case "wait_text", "tap_text":
+            let line = try waitText(action, kind: kind, timeout: timeout)
+            if kind == "tap_text" { try tap(Double(line.frame.midX), Double(line.frame.midY), postDelay) }
+            return ["read_text": line.text]
         case "tap_alert":
             guard let label = action["button"] as? String else { throw Failure(message: "tap_alert needs button") }
             try tapAlert(label, app: app, timeout: timeout)
@@ -501,6 +536,8 @@ private extension FlowRunner {
                     }
                     return false
                 }
+            } catch let error as Unreadable {
+                throw error
             } catch {
                 throw Failure(message: "\(complaint) after \(timeout)s; visible labels: \(lastLabels)")
             }
@@ -514,6 +551,8 @@ private extension FlowRunner {
                     seen = self.distinctFrames(nodes.filter { self.matches($0, action) }).count
                     return self.countFailure(seen, action) == nil
                 }
+            } catch let error as Unreadable {
+                throw error
             } catch {
                 throw Failure(message: "\(seen) nodes matched, \(countFailure(seen, action) ?? "") after \(timeout)s; visible labels: \(lastLabels)")
             }
@@ -576,7 +615,7 @@ private extension FlowRunner {
         case "drag":
             let start = try pointOf(action["from"], timeout: timeout, index: index)
             let end = try pointOf(action["to"], timeout: timeout, index: index)
-            trail.touch()
+            touching()
             // Resting on the start point first is what a drag and drop or a reorder needs.
             point(start.x, start.y).press(forDuration: max(number(action["hold"]) ?? 0.6, 0.05),
                                           thenDragTo: point(end.x, end.y), withVelocity: velocity(from: start, to: end, action),
@@ -592,24 +631,30 @@ private extension FlowRunner {
                                                    distance: number(action["distance"]) ?? 0.8, screen: screenBounds) else {
                 throw Failure(message: "edge must be left, right, top or bottom in action \(index)")
             }
-            trail.touch()
-            point(points.start.x, points.start.y).press(
-                forDuration: 0.05, thenDragTo: point(points.end.x, points.end.y),
-                withVelocity: velocity(from: (Double(points.start.x), Double(points.start.y)),
-                                       to: (Double(points.end.x), Double(points.end.y)), action),
-                thenHoldForDuration: 0)
+            // At XCTest's own speed iOS 18 lets the screen spring back; 0.35 s is a finger's swipe.
+            var timed = action
+            if kind == "back", number(action["duration"]) == nil { timed["duration"] = 0.35 }
+            let swipe = {
+                self.touching()
+                self.point(points.start.x, points.start.y).press(
+                    forDuration: 0.05, thenDragTo: self.point(points.end.x, points.end.y),
+                    withVelocity: self.velocity(from: (Double(points.start.x), Double(points.start.y)),
+                                                to: (Double(points.end.x), Double(points.end.y)), timed),
+                    thenHoldForDuration: 0)
+            }
+            if kind == "back" { try goBack(swipe) } else { swipe() }
             Thread.sleep(forTimeInterval: postDelay)
         case "pinch":
             let target = try element(action, in: app, timeout: timeout)
             let scale = number(action["scale"]) ?? 2
             guard scale > 0 else { throw Failure(message: "pinch scale must be above 0 in action \(index)") }
-            trail.touch()
+            touching()
             target.pinch(withScale: scale, velocity: number(action["velocity"]) ?? (scale >= 1 ? 1 : -1))
             Thread.sleep(forTimeInterval: postDelay)
         case "rotate", "rotate_gesture":
             let target = try element(action, in: app, timeout: timeout)
             let radians = number(action["radians"]) ?? number(action["degrees"]).map { $0 * .pi / 180 } ?? Double.pi / 2
-            trail.touch()
+            touching()
             target.rotate(radians, withVelocity: radians >= 0 ? 1 : -1)
             Thread.sleep(forTimeInterval: postDelay)
         case "orientation", "set_orientation":
@@ -631,6 +676,7 @@ private extension FlowRunner {
             let count = max(Int(number(action["count"]) ?? 1), 1)
             try requireKeyboardFocus(app, kind)
             if [XCUIKeyboardKey.delete, .return, .space].contains(key) {
+                sent = true
                 app.typeText(String(repeating: key.rawValue, count: count))
             } else {
                 // typeText writes an arrow, tab or escape into the field as a character ("13←2").
@@ -643,12 +689,13 @@ private extension FlowRunner {
                 guard let text = action["text"] as? String, !text.isEmpty else {
                     throw Failure(message: "press_button siri on an iPhone needs `text`: XCUITest starts Siri with that request")
                 }
+                sent = true
                 XCUIDevice.shared.siriService.activate(voiceRecognitionText: text)
             case "home":
                 // XCUIDevice.press(.home) does nothing on iOS 26.7.1 (iPhone 11); bringing
                 // SpringBoard forward goes home, and the next steps read the Home Screen.
                 use("com.apple.springboard").activate()
-            case "volume_up": XCUIDevice.shared.press(.volumeUp)
+            case "volume_up": sent = true; XCUIDevice.shared.press(.volumeUp)
             case "volume_down": XCUIDevice.shared.press(.volumeDown)
             case "action": XCUIDevice.shared.press(.action)
             case "camera": XCUIDevice.shared.press(.camera)
@@ -671,7 +718,7 @@ private extension FlowRunner {
                 throw Failure(message: "two_finger_tap needs a selector or element_type (Map, ScrollView, WebView, Image) in action \(index)")
             }
             let target = try element(action, in: app, timeout: timeout)
-            trail.touch()
+            touching()
             target.tap(withNumberOfTaps: max(Int(number(action["taps"]) ?? 1), 1), numberOfTouches: 2)
             Thread.sleep(forTimeInterval: postDelay)
         case "two_finger_drag":
@@ -683,7 +730,7 @@ private extension FlowRunner {
             let dy = Double(frame.height) * (number(action["dy"]) ?? -0.25)
             let spread = number(action["spread"]) ?? 60
             let midX = Double(frame.midX), midY = Double(frame.minY) + Double(frame.height) * (number(action["at"]) ?? 0.5)
-            trail.touch()
+            touching()
             if let reason = MultiTouch.drag(
                 fingers: [-spread / 2, spread / 2].map {
                     (from: CGPoint(x: midX + $0, y: midY - dy / 2), to: CGPoint(x: midX + $0, y: midY + dy / 2))
@@ -705,11 +752,12 @@ private extension FlowRunner {
                 throw Failure(message: "key must be one character or one of \(FlowRunner.namedKeys.keys.sorted()) in action \(index)")
             }
             try requireKeyboardFocus(app, kind)
+            sent = true
             app.typeKey(key, modifierFlags: XCUIElement.KeyModifierFlags(names.compactMap { flags[$0] }))
             Thread.sleep(forTimeInterval: postDelay)
         case "clear_text":
             let field = try textField(action, in: app, timeout: timeout)
-            trail.touch()
+            touching()
             // Near the trailing edge, then select all and delete: the caret and the text's length
             // stop mattering. A secure field may refuse select-all; then delete what it holds.
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
@@ -719,6 +767,7 @@ private extension FlowRunner {
                 return text == field.placeholderValue ? "" : text
             }
             if !left().isEmpty {
+                sent = true
                 app.typeKey("a", modifierFlags: .command)
                 app.typeText(XCUIKeyboardKey.delete.rawValue)
             }
@@ -760,7 +809,7 @@ private extension FlowRunner {
                 nodes.contains { self.matches($0, target) } && nodes.contains { self.matches($0, anchor) }
             }
             let node = try settled(try nearest(nodes)) { try? nearest($0) }
-            tap(node.frame.midX, node.frame.midY, postDelay)
+            try tap(node.frame.midX, node.frame.midY, postDelay)
         }
 
         try resolveAndTap()
@@ -776,7 +825,7 @@ private extension FlowRunner {
         guard let blocker = sorted(blockers, by: ["y", "x"]).first else {
             throw Failure(message: "tap_nearest reached neither success nor dismiss selector")
         }
-        tap(blocker.frame.midX, blocker.frame.midY, postDelay)
+        try tap(blocker.frame.midX, blocker.frame.midY, postDelay)
         try resolveAndTap()
         _ = try waitNodes(timeout) { nodes in nodes.contains { self.matches($0, success) } }
     }
@@ -787,7 +836,7 @@ private extension FlowRunner {
         if let from = action["from"] as? [Any], let to = action["to"] as? [Any],
            let fromX = number(from.first), let fromY = number(from.last),
            let toX = number(to.first), let toY = number(to.last) {
-            trail.touch()
+            touching()
             point(fromX, fromY).press(forDuration: 0.05, thenDragTo: point(toX, toY))
             return
         }
@@ -804,7 +853,7 @@ private extension FlowRunner {
         case "right": points = (left, y, right, y)
         default: throw Failure(message: "swipe needs from/to [x, y] or direction up|down|left|right")
         }
-        trail.touch()
+        touching()
         point(points.0, points.1).press(forDuration: 0.05, thenDragTo: point(points.2, points.3))
     }
 }
@@ -875,6 +924,7 @@ private extension FlowRunner {
                 && frame.contains(CGPoint(x: button.frame.midX, y: button.frame.midY)) {
                 x = min(x, Double(min(button.frame.minX, button.frame.midX - 22)) - 8)
             }
+            sent = true
             point(max(x, Double(frame.minX) + 4), Double(frame.midY)).tap()
             Thread.sleep(forTimeInterval: 0.5)
         }
@@ -888,6 +938,7 @@ private extension FlowRunner {
         guard let field else { throw Failure(message: "no text field has keyboard focus; name the field with a selector") }
         let text = (field.value as? String) ?? ""
         guard !text.isEmpty, text != (field.placeholderValue ?? "") else { return }
+        sent = true
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count + 2))
     }
 
@@ -897,10 +948,12 @@ private extension FlowRunner {
             let target = [app.keyboards.buttons[button], app.toolbars.buttons[button], app.buttons[button]]
                 .first { $0.exists }
             guard let target else { throw Failure(message: "no '\(button)' button on screen; visible labels: \(lastLabels)") }
+            sent = true
             target.tap()
         } else {
             // The first Return can be spent accepting an autocorrect suggestion.
             for _ in 0..<3 where app.keyboards.firstMatch.exists {
+                sent = true
                 app.typeText("\n")
                 Thread.sleep(forTimeInterval: 0.4)
             }
@@ -928,6 +981,8 @@ private extension FlowRunner {
                 after = reading(nodes)
                 return after != before
             }
+        } catch let error as Unreadable {
+            throw error
         } catch {
             throw Failure(message: "'\(before)' did not change within \(timeout)s; visible labels: \(lastLabels)")
         }
@@ -957,16 +1012,33 @@ private extension FlowRunner {
         guard node.value != wanted else { return ["toggled": false] }
         // A SwiftUI Toggle spans its row and flips only when the switch itself is hit.
         let x = node.frame.width > 120 ? node.frame.maxX - 36 : node.frame.midX
-        tap(Double(x), Double(node.frame.midY), postDelay)
+        try tap(Double(x), Double(node.frame.midY), postDelay)
         let origin = node.frame.origin
         do {
             _ = try waitNodes(timeout) { nodes in
                 nodes.contains { isSwitch($0) && $0.value == wanted && abs($0.frame.minX - origin.x) < 4 && abs($0.frame.minY - origin.y) < 4 }
             }
+        } catch let error as Unreadable {
+            throw error
         } catch {
             throw Failure(message: "switch did not turn \(on ? "on" : "off"); visible labels: \(lastLabels)")
         }
         return ["toggled": true]
+    }
+
+    // Text read from the picture of the screen, for a game or a canvas that has no elements.
+    func waitText(_ action: [String: Any], kind: String, timeout: Double) throws -> ScreenText.Line {
+        guard let wanted = ScreenText.Wanted(action) else { throw Failure(message: "\(kind) needs text or text_contains") }
+        let deadline = Date().addingTimeInterval(timeout)
+        var seen: [ScreenText.Line] = []
+        repeat {
+            if screenBounds.isInfinite { _ = snapshotNodes() }
+            guard !screenBounds.isInfinite else { continue }
+            seen = try ScreenText.lines(XCUIScreen.main.screenshot().image, in: screenBounds)
+            if let found = seen.first(where: { wanted.matches($0.text) }) { return found }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+        throw Failure(message: "no such text in the picture of the screen; it reads: \(seen.prefix(40).map(\.text))")
     }
 
     // System alerts belong to SpringBoard, an app's own alerts to the app.
@@ -976,6 +1048,7 @@ private extension FlowRunner {
             for owner in [springboard, app] {
                 let button = owner.alerts.buttons[label]
                 if button.exists {
+                    sent = true
                     button.tap()
                     return
                 }
@@ -1037,8 +1110,27 @@ private extension FlowRunner {
         return app
     }
 
+    // Empty only when the screen could not be read (`unreadable` says why): a read always has the app itself.
     func snapshotNodes() -> [Node] {
-        guard let root = try? current?.snapshot() else { return [] }
+        guard let current else {
+            unreadable = "no app"
+            return []
+        }
+        // XCTest hears that an app died on the run loop, and asks a dead one for its screen for a minute.
+        RunLoop.current.run(until: Date())
+        guard current.state != .notRunning else {
+            unreadable = "\(currentBundleID) is not running"
+            return []
+        }
+        let root: XCUIElementSnapshot
+        do {
+            root = try current.snapshot()
+        } catch {
+            unreadable = error.localizedDescription
+            return []
+        }
+        unreadable = ""
+        alive = currentBundleID
         screenBounds = root.frame
         var nodes: [Node] = []
         var bars: [(frame: CGRect, title: String)] = []
@@ -1056,22 +1148,27 @@ private extension FlowRunner {
         walk(root, cell: nil)
         lastLabels = visibleLabels(nodes)
         let title = Trail.title(bars.filter { screenBounds.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }.map(\.title))
+        screenTitle = title
         trail.read(app: currentBundleID, title: title,
                    nodes: nodes.filter(isOnScreen).map { TrailNode(label: $0.label, type: $0.type, id: $0.identifier) },
                    now: Date().timeIntervalSinceReferenceDate)
         return nodes
     }
 
+    var readNote: String { unreadable.isEmpty ? "" : "; the last read failed: \(unreadable)" }
+
     func waitNodes(_ timeout: Double, until predicate: ([Node]) -> Bool) throws -> [Node] {
-        let deadline = Date().addingTimeInterval(timeout)
-        var nodes: [Node] = []
-        repeat {
-            if dismissPrompt() { continue }
-            nodes = snapshotNodes()
-            if predicate(nodes) { return nodes }
-            Thread.sleep(forTimeInterval: 0.2)
-        } while Date() < deadline
-        throw Failure(message: "timed out waiting for UI selector; visible labels: \(lastLabels)")
+        let seen = Settle.until(timeout: timeout, read: { () -> [Node]? in
+            var prompts = 0
+            while prompts < 5, dismissPrompt() { prompts += 1 }
+            let nodes = snapshotNodes()
+            return nodes.isEmpty ? nil : nodes
+        }, matches: predicate)
+        switch seen {
+        case .found(let nodes): return nodes
+        case .notFound: throw Failure(message: "timed out waiting for UI selector; visible labels: \(lastLabels)\(readNote)")
+        case .unreadable: throw Unreadable(message: "the screen could not be read: \(unreadable)")
+        }
     }
 
     // Permission alerts on a device belong to SpringBoard, not the app under test. One
@@ -1087,6 +1184,7 @@ private extension FlowRunner {
                 : snapshot.label
             let buttons = parts.filter { $0.elementType == .button }.map(\.label)
             guard let choice = PromptRules.choice(title: title, buttons: buttons, entries: promptEntries) else { continue }
+            sent = true
             alert.buttons[choice].firstMatch.tap()
             // An alert still animating in can ignore the tap and get it again: report it once.
             let entry = ["title": title, "tapped": choice]
@@ -1101,29 +1199,46 @@ private extension FlowRunner {
         element.children.flatMap { [$0] + descendants(of: $0) }
     }
 
-    // With the idle wait off a target can still be sliding in (a push, a sheet): tap it once
-    // two snapshots agree on its frame, or at its latest frame after 1.5 s.
+    // A target can still be sliding in (a push, a sheet, a row that loads late): it is touched only once
+    // two snapshots agree on its frame, the second one right before the touch.
     func settled(_ node: Node, _ resolve: ([Node]) -> Node?) throws -> Node {
-        guard Quiescence.isActive else { return node }
+        var agreed = false
         let last = Settle.stable(first: Optional(node), timeout: 1.5, read: { resolve(self.snapshotNodes()) },
                                  same: { lhs, rhs in
                                      guard let lhs, let rhs else { return false }
-                                     return self.frameKey(lhs) == self.frameKey(rhs)
+                                     agreed = self.frameKey(lhs) == self.frameKey(rhs)
+                                     return agreed
                                  })
         guard let last else {
             throw Failure(message: "the target left the screen while it settled; visible labels: \(lastLabels)")
         }
+        guard agreed else { throw Failure(message: "the target kept moving, so it was not touched; visible labels: \(lastLabels)") }
+        aimed = last
         return last
     }
 
-    // With the idle wait off `launch()` and `activate()` return before the app has drawn its
-    // screen: wait until it is frontmost and its layout stops moving. Only frames count, so a
-    // ticking clock or a counter does not keep it waiting.
+    // `launch()` and `activate()` return before the app has drawn its screen, and a first screen gets
+    // late rows (Settings pushes its list down 44 pt some 0.3 s after two reads agreed, and takes no touch
+    // until that is over; XCUITest's idle wait does not see it): wait until it is frontmost and its layout
+    // has not moved for a while. Only frames count, so a ticking clock does not keep it waiting.
     func awaitForeground(_ app: XCUIApplication) {
-        guard Quiescence.isActive else { return }
-        _ = app.wait(for: .runningForeground, timeout: 10)
-        _ = Settle.stable(first: layout(snapshotNodes()), timeout: 2, read: { self.layout(self.snapshotNodes()) },
-                          same: { !$0.isEmpty && $0 == $1 })
+        if Quiescence.isActive { _ = app.wait(for: .runningForeground, timeout: 10) }
+        _ = Settle.rest(quiet: 0.6, timeout: 2.5, read: { self.readLayout() }, same: ==)
+    }
+
+    // Nil when the screen could not be read.
+    func readLayout() -> [String]? {
+        let nodes = snapshotNodes()
+        return nodes.isEmpty ? nil : layout(nodes)
+    }
+
+    func readPage() -> Page? {
+        let nodes = snapshotNodes()
+        guard !nodes.isEmpty else { return nil }
+        let said = nodes.filter { !$0.label.isEmpty && !["Application", "Window"].contains($0.type) && isOnScreen($0) }
+        // A scroll bar, which comes and goes, is an "Other" with a label.
+        let named = said.filter { $0.type != "Other" }
+        return Page(title: screenTitle, labels: Set((named.isEmpty ? said : named).map { "\($0.type) \($0.label)" }), layout: layout(nodes))
     }
 
     // The read a request ends on: its labels and the screen map's destination. With the idle
@@ -1136,6 +1251,45 @@ private extension FlowRunner {
         }
         _ = Settle.stable(first: layout(snapshotNodes()), timeout: 1.5, read: { self.layout(self.snapshotNodes()) },
                           same: { !$0.isEmpty && $0 == $1 })
+    }
+
+    // iOS drops a swipe back while a screen is still sliding in, without a word: swipe once the screen
+    // rests, look whether another page came, and swipe again when none did. A screen that cannot be read
+    // or does not come to rest proves nothing, and is not swiped again: it may have gone back.
+    func goBack(_ swipe: () -> Void) throws {
+        func rested(_ quiet: Double) -> Page? {
+            Settle.rest(quiet: quiet, timeout: 2, read: { self.readPage() }, same: { $0.layout == $1.layout })
+                ?? Settle.rest(quiet: quiet, timeout: 1.5, read: { self.readPage() }, same: ==)
+        }
+        guard let before = rested(0.4) else {
+            guard unreadable.isEmpty else { throw Unreadable(message: "the screen could not be read before the swipe back: \(unreadable)") }
+            throw Failure(message: "the screen did not come to rest before the swipe back; visible labels: \(lastLabels)")
+        }
+        for _ in 0..<3 {
+            swipe()
+            let seen = Settle.until(timeout: 1, interval: 0.1, read: { self.readLayout() }, matches: { $0 != before.layout })
+            switch seen {
+            case .found:
+                guard let after = rested(0.25) else {
+                    guard unreadable.isEmpty else { throw Unreadable(message: "the screen could not be read after the swipe back: \(unreadable)") }
+                    throw Failure(message: "the screen did not come to rest after the swipe back; visible labels: \(lastLabels)")
+                }
+                let left = before.wasLeft(for: after)
+                print("back: title '\(before.title)' -> '\(after.title)', \(before.labels.subtracting(after.labels).count) of \(before.labels.count) labels gone, left=\(left)")
+                if left { return }
+            case .unreadable: throw Unreadable(message: "the screen could not be read after the swipe back: \(unreadable)")
+            case .notFound: continue
+            }
+        }
+        throw Failure(message: "back changed nothing on the screen after 3 swipes from the left edge; visible labels: \(lastLabels)")
+    }
+
+    // Where the element a tap aimed at lies now, when that is not where it was touched.
+    func movedNote() -> String {
+        guard let aimed else { return "" }
+        let now = snapshotNodes().filter { $0.type == aimed.type && $0.label == aimed.label && $0.identifier == aimed.identifier }
+        guard now.count == 1, let node = now.first, frameKey(node) != frameKey(aimed) else { return "" }
+        return "; the target moved as it was touched (\(frameKey(aimed)) -> \(frameKey(node))): something else may have been pressed"
     }
 
     func layout(_ nodes: [Node]) -> [String] {
@@ -1303,9 +1457,23 @@ private extension FlowRunner {
         return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
-    func tap(_ x: Double, _ y: Double, _ postDelay: Double) {
+    func touching() {
+        sent = true
         trail.touch()
-        point(x, y).tap()
+    }
+
+    func tap(_ x: Double, _ y: Double, _ postDelay: Double) throws {
+        touching()
+        print("tap: \(x),\(y) target \(aimed.map { "\($0.type) \(frameKey($0))" } ?? "point")")
+        // XCUICoordinate looks the app up around every tap, about half a second. With the idle waits on a tap is also
+        // what waits for the app, so the direct way is only for when they are off.
+        if Quiescence.isActive, ScreenText.isUprightPhone(current, screenBounds) {
+            let direct = MultiTouch.tap(CGPoint(x: x, y: y))
+            if direct.sent, let problem = direct.problem { throw Failure(message: "tap: \(problem)") }
+            if !direct.sent { point(x, y).tap() }
+        } else {
+            point(x, y).tap()
+        }
         Thread.sleep(forTimeInterval: postDelay)
     }
 
@@ -1317,7 +1485,7 @@ private extension FlowRunner {
     }
 
     func doubleTap(_ x: Double, _ y: Double, _ postDelay: Double) {
-        trail.touch()
+        touching()
         point(x, y).doubleTap()
         Thread.sleep(forTimeInterval: postDelay)
     }
@@ -1394,7 +1562,7 @@ private extension FlowRunner {
 
     // Hold one finger: a context menu, or a Home Screen widget's Edit Widget.
     func press(_ x: Double, _ y: Double, _ duration: Double, _ postDelay: Double) {
-        trail.touch()
+        touching()
         point(x, y).press(forDuration: duration)
         Thread.sleep(forTimeInterval: postDelay)
     }
@@ -1413,7 +1581,7 @@ private extension FlowRunner {
     }
 
     func message(_ error: Error) -> String {
-        (error as? Failure)?.message ?? "\(error)"
+        (error as? Failure)?.message ?? (error as? Unreadable)?.message ?? "\(error)"
     }
 
     // Server mode returns PNGs in the reply; one-shot mode leaves them in the xcresult.

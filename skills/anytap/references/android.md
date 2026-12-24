@@ -2,10 +2,18 @@
 
 Needs `adb` (`brew install --cask android-platform-tools`, or Android Studio). On a phone: Developer options ›
 USB debugging, then accept this Mac; Xiaomi also wants "USB debugging (Security settings)" for touches. No
-other UI test (Appium, Maestro, uiautomator) may hold the phone.
+other UI test (Appium, Maestro, uiautomator) may hold the phone. Google's Android CLI (`android layout`,
+`android input`) keeps holding it after its command ends: anytap then FAILs with the command that frees it. The other
+way round, run `anytap stop` first; if `android` already failed, force-stop its server too, as it does not recover.
 
 - `id` is the resource name without `package:id/`. A view's label is its content description, else its text,
   else its hint. Compose test tags need `testTagsAsResourceId`. Frames are in dp.
+- An element is also found by what else it says, when nothing else has that name: the texts inside a row that is
+  pressed as one (`{"label": "Wi-Fi", "element_type": "Cell"}`), a field's error, a tooltip, the title of a pane
+  (`says` in a dump), and, by a whole `label` only, the state of a switch or a slider (`"ON"`, `"40%"`; `state` in
+  a dump). A title is for waits and checks, not for taps.
+- Heads-up notifications, the volume panel and floating buttons are on the screen too; the status and navigation
+  bars are not.
 - `back` presses Back. `edge_swipe` from the side is not the same: with three-button navigation it presses a row.
 - `press_button`: `home`, `back`, `recents`, `volume_up`, `volume_down`.
 - `launch` starts the app afresh; `launch_arguments` are `am start` extras: `["--es", "key", "value"]`.

@@ -13,9 +13,9 @@ it from https://github.com/DungVC-Dev/anytap.
 | Test on | Use |
 |---|---|
 | iPhone, iOS 27 or later, USB | `anytap` (below) |
-| iPhone, iOS 26, USB | `anytap` (below), through accessibility: no touch, see "iOS 26" below |
+| iPhone, iOS 26, USB | `anytap` (below); see "iOS 26" below |
 | Android 10 or later, phone or emulator | `anytap` (below); read [references/android.md](references/android.md) |
-| iPhone, iOS 17 to 25, USB | `anytap` (below), limited and slow (prefer an iPhone with iOS 26 or 27), through the Accessibility Inspector's service: reads any app, presses only in debug builds; see "iOS 17 to 25" below |
+| iPhone, iOS 17 to 25, USB | `anytap` (below); see "iOS 17 to 25" below; prefer an iPhone with iOS 26 or 27 when there is one |
 | iPhone before iOS 17 | `anytap` takes it to `anytap runner` by itself (Xcode): same command and JSON |
 | A video, or a step only XCUITest has | `anytap runner` (Xcode), which `anytap` hands such a flow to by itself: [references/runner.md](references/runner.md) |
 | A booted iOS Simulator | `anytap … --device <its id>` (below; needs Xcode). It reads no text inside web pages |
@@ -35,6 +35,7 @@ with Xcode, and offer a phone.
 anytap devices                       # then --device <id or name>; a,b or all runs on several at once
 anytap flow.json [--device …] [--install <apk|ipa|app>] [--log] [--before] [--json]
 anytap do '[{"type":"launch"},{"type":"tap_label","label":"About","expect":{"label":"Name"}}]' --app <id>
+anytap suite flows/ [--junit out.xml] [--retries 1]   # every flow of a folder; `suite runner|simulator` for those
 anytap check | stop | lock           # what is missing; free the phone; lock it
 ```
 
@@ -57,7 +58,7 @@ A step with `"on"` runs only on that platform. `"app": {"bundle_id": …}` or `{
 one. The Home Screen is the app `home`.
 
 **Actions**: `launch` `activate` `terminate` `open_url` · `wait` `wait_absent` `wait_change` `assert_absent`
-`assert_count` `assert_value` `dump` `screenshot` `pause` · `tap_label` `tap_first` `tap_nearest` `tap_point`
+`assert_count` `assert_value` `dump` `screenshot` `pause` `wait_text` · `tap_label` `tap_first` `tap_nearest` `tap_point` `tap_text`
 `tap_alert` `long_press` `double_tap` `drag` `swipe` `edge_swipe` `scroll_to` `pull_to_refresh` `back` ·
 `type_text` `clear_text` `press_key` `key_combo` `dismiss_keyboard` `set_switch` `press_button` · iPhone and Android:
 `orientation` `set_appearance` `set_clipboard` `assert_clipboard` `set_location` (a point, or a `route`)
@@ -66,13 +67,16 @@ one. The Home Screen is the app `home`.
 `two_finger_tap` `two_finger_drag` `set_slider` `set_picker`.
 `scroll_to`'s and `swipe`'s `direction` is the way the finger moves: `up` (the default) shows what is below.
 
+- `tap_text`, `wait_text` (`text`: a whole line, or `text_contains`; any case): read from a picture of the screen. Only for a
+  game or a canvas whose elements `labels` does not show. A tap needs an `expect`; near a floating bar use `tap_label`.
+
 On an iPhone `type_text` takes only what a US keyboard has.
 
 In a sandbox (Codex), anytap reaches no phone: request to run every `anytap` command outside it, from the first.
 
 **Selectors**: `label`, `label_contains`, `id`, `value`, `element_type`, `enabled`, `label_is_empty`, `frame`.
-Any step: `optional`, `timeout`, `post_delay`, `expect`. `tap_label` means a button unless `element_type` says
-otherwise.
+Any step: `optional`, `timeout`, `post_delay`, `expect`. `tap_label` means a button, or the one
+list row or text of that name when no button has it, unless `element_type` says otherwise.
 
 **Setup**: `launch`, `launch_arguments`, `optional_permission_labels` (the buttons that may answer prompts).
 
@@ -85,6 +89,9 @@ otherwise.
 - A destructive-looking step (Delete, Pay, Send, Sign Out…) among several is refused; send it alone, and only
   when the user asked for it. Change no setting the user did not name.
 - `busy` means another run holds the phone. Never stop a run that is not yours.
+- `crash=file://….ips` in a FAIL line: the app under test crashed (iPhone). Read that report before a rerun.
+- `touched=no` in a FAIL line: the step sent nothing to the phone, so it is safe to send again. `touched=yes`: it did, or
+  may have. Look at the screen before you repeat a Send, a Pay or a toggle. No word: that step only looks.
 - Prompt answers: declare only the one that is safe, such as "Don't Allow".
 - Finished: `anytap stop`. Until then (or 5 idle minutes) anytap keeps the phone's screen on.
 - Relay each `file://` path as a link.
@@ -102,14 +109,14 @@ anytap does these itself, with no Xcode, through the services Xcode's Device Hub
 
 | Step | iOS 27 | iOS 26 |
 |---|---|---|
-| `pinch`, `two_finger_tap`, `two_finger_drag` (several fingers in one touch report) | Yes | runner |
+| `pinch`, `two_finger_tap`, `two_finger_drag` (several fingers in one touch report) | Yes | Yes |
 | `set_slider`, `set_picker` (a step at a time, as VoiceOver's swipe up and down) | Yes | Yes |
 | `set_location` (`latitude`, `longitude`; `clear: true`) | Yes | Yes |
 | `set_location` with `route` (`[[lat, lon], …]`, `speed_kmh`, 50 by default; `wait: true` waits for its end) | Yes | Yes |
 | `set_condition` (`profile`: Network Link Conditioner's `3G`, `Edge`, `LTE`, `Very Bad Network`, `100% Loss`…, the phone's own such as `SlowNetwork3GGood`, or `off`; `condition`: `network` (default), `thermal`, `gpu`) | Yes | Yes |
 | `set_appearance`, `set_clipboard`, `assert_clipboard` | Yes | Yes |
-| `orientation` (portrait, portrait_upside_down, landscape_left, landscape_right) | Yes | runner |
-| `press_key`: a character (`"a"`, `"A"`), `home`, `end`, `page_up`, `page_down`, `forward_delete`, `f1`–`f12` | Yes | `return` and `delete`; else runner (its keys only) |
+| `orientation` (portrait, portrait_upside_down, landscape_left, landscape_right) | Yes | Yes |
+| `press_key`: a character (`"a"`, `"A"`), `home`, `end`, `page_up`, `page_down`, `forward_delete`, `f1`–`f12` | Yes | Yes |
 
 - A question in a bubble with an arrow (iOS 27's "Discard Changes") is no alert: `tap_label` its button.
 - `set_slider` steps as the slider does (UIKit: 10 %): without `tolerance` it stops at the nearest step.
@@ -121,8 +128,7 @@ anytap does these itself, with no Xcode, through the services Xcode's Device Hub
   `set_condition` lasts until the flow (or `do`) ends, failed or not; a wrong `profile` lists the phone's own.
   `set_appearance` goes back when the helper ends.
 
-`set_permission` (reset) and `press_button` `siri` / `action` / `camera` exist only in XCUITest, on every iOS, and so
-do the "runner" steps above on iOS 26. A flow or `do` with any of them goes, whole, to `anytap runner` by itself when
+`set_permission` (reset) and `press_button` `siri` / `action` / `camera` exist only in XCUITest, on every iOS. A flow or `do` with any of them goes, whole, to `anytap runner` by itself when
 Xcode is on the Mac, after one `RUNNER step N: …` line that says why; without Xcode it fails with that reason.
 `shake`, `push_notification` and `lock` as a step run on no iPhone (the runner refuses them too): use
 `anytap simulator`, or `anytap lock` after the flow. The runner has no `set_condition` and no `route`: a request that
@@ -132,44 +138,38 @@ faster on iOS 27.
 
 ## iOS 26
 
-iOS 26 gives anytap the screen's elements and screenshots, but takes no touch or key from a Mac (Apple: "Remote
-control requires iOS 27.0 or later"). anytap then acts through accessibility, on elements only:
+Touches and keys are real, as on iOS 27: taps, `double_tap`, `long_press`, `swipe`, `drag` (held too), `pinch`,
+`press_button` and `press_key`. What differs:
 
-- `tap_label`, `tap_first`, `tap` with a selector, `tap_alert`, `set_switch`: the element is pressed.
-  `tap_point` presses the smallest element at that point.
-- `swipe`, `scroll_to`, `pull_to_refresh`: the list under the swipe moves a page. `back` works.
-- `type_text` and `clear_text`: the field's text is set (the field must have the keyboard: tap it first, or
-  give a selector). `press_key` `delete` removes a character, `return` presses the
-  keyboard's Return. `long_press` opens the element's context menu.
-- Through `anytap runner`, by itself (above): `double_tap`, `press_button`, other keys, `key_combo`,
-  a `drag` that holds (give `"hold": 0` for a plain one), and the "runner"
-  steps of the table.
+- `type_text` sets the field's text at once, so a Telex keyboard or autocorrection does not change it. With text
+  selected (`double_tap`, `long_press`) it types keys, which replace the selection.
+- `orientation` turns the phone; an app that does not turn, such as Settings, stays upright.
+- The screen is kept on while a flow runs. `launch` wakes a sleeping iPhone without a passcode; with one, unlock it first.
 - `set_picker` on a SwiftUI wheel: iOS 26 gives rows by number only, so `option` is the row's number from 0.
+- iOS 26 now and then brings a restarted app up black. `launch` starts it again by itself, up to twice, and then fails
+  with "came up black".
 
-A view that reacts only to a touch, not to accessibility, does not answer a press: check the screen after it.
+## An iPhone on Wi-Fi
+
+- It must be paired with this Mac once, over the cable: `anytap wifi --device <name>`. When the user wants to go without
+  the cable and `anytap devices` shows `wifi=not-paired`, or the iPhone is not listed, **tell them**: plug it in, let you run
+  `anytap wifi`, then pull the cable. Do not pair an iPhone they did not mean.
+- After that always pass `--device <name>`. Same network, iPhone unlocked. "away" in `anytap devices` means it is not heard.
+- The first command takes about 10 s more; give a `wait` its default timeout or longer.
 
 ## iOS 17 to 25
 
-Supported, but not well: several times slower than iOS 26, and presses reach only debug builds. Say so to the user when
-their iPhone is one of these, and prefer an iPhone with iOS 26 or 27, or `anytap runner`, when there is one.
+`anytap devices` shows `engine=legacy`. Touches and keys are real, in any app. What differs from iOS 26:
 
-`anytap devices` shows `engine=legacy`. anytap reads the app in front through the service of Xcode's
-Accessibility Inspector (labels, ids, values, kinds; ~25 ms an element), with no Xcode:
-
-- Any app: `wait`, `wait_absent`, `assert_*`, `dump`, `screenshot`, `launch`, `activate`, `terminate`,
-  `open_url`, `set_location`, `set_appearance`, `set_condition`, clipboard.
-- Only an app built for debugging (run from Xcode or signed for development): `tap_label`, `tap_first`, tap by
-  `id`, `back`, `tap_alert`, `set_switch`, `swipe`/`scroll_to` (a page at a time), `set_slider`, `set_picker`,
-  `type_text`, `clear_text`, `press_key` `return` and `delete`, `dismiss_keyboard`. iOS ignores these actions in
-  Apple's, App Store and TestFlight apps, so anytap refuses them there and says so.
-- No frames: `dump` has none, and `tap_point`, `double_tap`, `long_press`, `drag`, `pinch`, two fingers, other keys,
-  buttons, `pull_to_refresh`, `edge_swipe`, `tap_nearest` and `orientation` need `anytap runner`.
-- A read moves VoiceOver's cursor through the screen: a long list scrolls while it is read.
-- Text is typed key by key on the phone's keyboard (8 letters and a check: 7.6 s). A Telex keyboard or autocorrection changes it, and
-  the step then fails and says what the field holds.
-- A system prompt (a permission) can be read, not pressed, and covers every app until it is answered by hand or by
-  `anytap runner`.
-- Launch the app once and send all steps as one flow or as `do` calls on it: a step takes 2 to 10 s here.
+- Select by the text as it is written on the screen (`"label": "Wi-Fi"`, not `"Wi-Fi, Home"`): that look takes about
+  0.3 s. `id`, `value`, `enabled`, an `element_type`, `dump`, `assert_value` and the absence of a text that was never on the
+  screen read the elements one by one (2 to 5 s, and a long list scrolls meanwhile): use them only where a text does not do.
+- A button without a text: `tap_point`. In an app built for debugging its label or `id` works too.
+- `type_text` takes any text. What the phone's keyboard would change is pasted; anytap answers "Allow Paste" and puts the
+  clipboard back. `press_key` types plain keys: a Telex keyboard changes them.
+- `back` taps the back button; `edge_swipe` from the bottom presses Home, from the right does nothing.
+- `set_slider` and `set_picker` need an app built for debugging. `orientation` needs `anytap runner`.
+- `anytap runner …` (Xcode) still runs any flow on these iPhones, for a user who prefers it.
 
 A request with a step this engine cannot take runs, whole, through `anytap runner` when Xcode is on the Mac
 (one `RUNNER step N: …` line says why); without Xcode it fails before it starts and lists every such step.

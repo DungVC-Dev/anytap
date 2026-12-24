@@ -9,6 +9,16 @@ import XCTest
 // The selectors are looked up at runtime, so an Xcode that renames them simply keeps
 // waiting: `disable()` then returns false and nothing else changes.
 enum Quiescence {
+    // Every idle wait XCTest has, by class. The one on XCAXClient_iOS waits for all apps in front, so
+    // SpringBoard's banner or Notification Center held up an event in another app.
+    static let waits: [(owner: String, selectors: [String])] = [
+        ("XCUIApplicationProcess", ["waitForQuiescenceIncludingAnimationsIdle:",
+                                    "waitForQuiescenceIncludingAnimationsIdle:isPreEvent:",
+                                    "waitForQuiescenceIncludingAnimationsIdle:usingActivity:isPreEvent:"]),
+        ("XCAXClient_iOS", ["waitForQuiescenceOnAllForegroundApplicationsAsPreEvent:"]),
+        ("XCUIApplication", ["_waitForQuiescence", "_waitForQuiescenceAsPreEvent:"]),
+    ]
+
     private static var originals: [(Method, IMP)] = []
 
     // True while the wait is switched off: taps and launches then settle on their own.
@@ -17,18 +27,24 @@ enum Quiescence {
     @discardableResult
     static func disable() -> Bool {
         guard originals.isEmpty else { return true }
-        guard let processClass = NSClassFromString("XCUIApplicationProcess") else { return false }
-        let single = NSSelectorFromString("waitForQuiescenceIncludingAnimationsIdle:")
-        if let method = class_getInstanceMethod(processClass, single) {
-            let block: @convention(block) (AnyObject, Bool) -> Void = { _, _ in }
-            originals.append((method, method_setImplementation(method, imp_implementationWithBlock(block))))
-        }
-        let preEvent = NSSelectorFromString("waitForQuiescenceIncludingAnimationsIdle:isPreEvent:")
-        if let method = class_getInstanceMethod(processClass, preEvent) {
-            let block: @convention(block) (AnyObject, Bool, Bool) -> Void = { _, _, _ in }
-            originals.append((method, method_setImplementation(method, imp_implementationWithBlock(block))))
+        // The arguments (flags and an activity) come in registers, so a block that takes none may ignore them.
+        let nothing: @convention(block) (AnyObject) -> Void = { _ in }
+        for wait in waits {
+            guard let owner = NSClassFromString(wait.owner) else { continue }
+            for selector in wait.selectors {
+                // One that returns a value is another method than the one known here: it stays.
+                guard let method = class_getInstanceMethod(owner, NSSelectorFromString(selector)),
+                      returnsNothing(method) else { continue }
+                originals.append((method, method_setImplementation(method, imp_implementationWithBlock(nothing))))
+            }
         }
         return !originals.isEmpty
+    }
+
+    private static func returnsNothing(_ method: Method) -> Bool {
+        let type = method_copyReturnType(method)
+        defer { free(type) }
+        return type.pointee == CChar(UInt8(ascii: "v"))
     }
 
     static func restore() {

@@ -31,8 +31,22 @@ enum MultiTouch {
     private typealias InitRecord = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
     private typealias Synthesize = @convention(c) (AnyObject, Selector, AnyObject, @escaping @convention(block) (UnsafeRawPointer?, UnsafeRawPointer?) -> Void) -> Void
 
-    // Each finger goes from `from` to `to` over `duration` seconds. Nil on success, else why not.
+    // One finger, down and up. `sent` is false when this Xcode has no way to it. With both, the event went out and was
+    // refused or not answered: it may have landed.
+    static func tap(_ point: CGPoint) -> (sent: Bool, problem: String?) {
+        var sent = false
+        let problem = drag(fingers: [(point, point)], duration: 0, lift: 0.06, steps: 0, sent: &sent)
+        return (sent, problem)
+    }
+
     static func drag(fingers: [(from: CGPoint, to: CGPoint)], duration: Double) -> String? {
+        var sent = false
+        return drag(fingers: fingers, duration: duration, lift: 0.05, steps: 12, sent: &sent)
+    }
+
+    // Each finger goes from `from` to `to` over `duration` seconds. Nil on success, else why not.
+    private static func drag(fingers: [(from: CGPoint, to: CGPoint)], duration: Double, lift: Double, steps: Int,
+                             sent: inout Bool) -> String? {
         guard let pathClass = NSClassFromString("XCPointerEventPath") as? NSObject.Type,
               let recordClass = NSClassFromString("XCSynthesizedEventRecord") as? NSObject.Type,
               let sessionClass = NSClassFromString("XCTRunnerDaemonSession") as? NSObject.Type else {
@@ -59,27 +73,32 @@ enum MultiTouch {
         }
         let record = call(recordAlloc, initRecord, as: InitRecord.self)(recordAlloc, initRecord, "two-finger drag", 1)
             .takeUnretainedValue()
-        let steps = 12
         for finger in fingers {
             guard let alloc = pathClass.perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() else {
                 return "XCPointerEventPath could not be allocated"
             }
             let path = call(alloc, initTouch, as: InitTouch.self)(alloc, initTouch, finger.from, 0).takeUnretainedValue()
-            for step in 1...steps {
-                let fraction = Double(step) / Double(steps)
+            for step in 0..<steps {
+                let fraction = Double(step + 1) / Double(steps)
                 let point = CGPoint(x: finger.from.x + (finger.to.x - finger.from.x) * fraction,
                                     y: finger.from.y + (finger.to.y - finger.from.y) * fraction)
                 call(path, moveTo, as: MoveTo.self)(path, moveTo, point, duration * fraction)
             }
-            call(path, liftUp, as: LiftUp.self)(path, liftUp, duration + 0.05)
+            call(path, liftUp, as: LiftUp.self)(path, liftUp, duration + lift)
             _ = record.perform(addPath, with: path)
         }
         guard let session = sessionClass.perform(shared)?.takeUnretainedValue() else {
             return "XCTRunnerDaemonSession.sharedSession is nil"
         }
         let done = DispatchSemaphore(value: 0)
-        call(session, synthesize, as: Synthesize.self)(session, synthesize, record, { _, _ in done.signal() })
+        var refused = false
+        sent = true
+        call(session, synthesize, as: Synthesize.self)(session, synthesize, record, { _, error in
+            refused = error != nil
+            done.signal()
+        })
         guard done.wait(timeout: .now() + duration + 10) == .success else { return "the event was never acknowledged" }
+        if refused { return "iOS refused the event" }
         return nil
     }
 }
