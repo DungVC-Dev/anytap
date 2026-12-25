@@ -1046,10 +1046,14 @@ private extension FlowRunner {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             for owner in [springboard, app] {
-                let button = owner.alerts.buttons[label]
+                var button = owner.alerts.buttons[label]
+                // Quotes or case typed otherwise than iOS writes them.
+                if !button.exists, let shown = PromptRules.shown(label, in: owner.alerts.buttons.allElementsBoundByIndex.map(\.label)) {
+                    button = owner.alerts.buttons[shown]
+                }
                 if button.exists {
                     sent = true
-                    button.tap()
+                    button.firstMatch.tap()  // iOS 27 nests two buttons of one name
                     return
                 }
             }
@@ -1166,7 +1170,7 @@ private extension FlowRunner {
         }, matches: predicate)
         switch seen {
         case .found(let nodes): return nodes
-        case .notFound: throw Failure(message: "timed out waiting for UI selector; visible labels: \(lastLabels)\(readNote)")
+        case .notFound: throw Failure(message: "timed out waiting for UI selector; visible labels: \(lastLabels)\(readNote)\(promptNote())")
         case .unreadable: throw Unreadable(message: "the screen could not be read: \(unreadable)")
         }
     }
@@ -1177,22 +1181,52 @@ private extension FlowRunner {
         guard !promptEntries.isEmpty else { return false }
         for owner in [springboard] + [current].compactMap({ $0 }) {
             let alert = owner.alerts.firstMatch
-            guard alert.exists, let snapshot = try? alert.snapshot() else { continue }
-            let parts = descendants(of: snapshot)
-            let title = snapshot.label.isEmpty
-                ? parts.first { $0.elementType == .staticText }?.label ?? ""
-                : snapshot.label
-            let buttons = parts.filter { $0.elementType == .button }.map(\.label)
-            guard let choice = PromptRules.choice(title: title, buttons: buttons, entries: promptEntries) else { continue }
+            guard let (title, buttons) = question(of: alert) else { continue }
+            let system = owner == springboard
+            let ruled = PromptRules.choice(title: title, buttons: buttons.map(\.label), entries: promptEntries)
+            guard let choice = ruled ?? (system ? PromptRules.answer(title: title, buttons: buttons, entries: promptEntries) : nil) else { continue }
             sent = true
             alert.buttons[choice].firstMatch.tap()
             // An alert still animating in can ignore the tap and get it again: report it once.
             let entry = ["title": title, "tapped": choice]
             if dismissed.last != entry { dismissed.append(entry) }
             Thread.sleep(forTimeInterval: 0.3)
+            if ruled == nil, PromptRules.opensContacts(choice, entries: promptEntries) { shareContacts() }
             return true
         }
         return false
+    }
+
+    // Contacts, allowed: iOS asks which ones on a sheet that is an app of its own; the last button shares all of them.
+    func shareContacts() {
+        let sheet = XCUIApplication(bundleIdentifier: "com.apple.ContactsUI.LimitedAccessPromptView")
+        guard sheet.wait(for: .runningForeground, timeout: 6), sheet.buttons.firstMatch.waitForExistence(timeout: 4) else { return }
+        guard let all = sheet.buttons.allElementsBoundByIndex.max(by: { $0.frame.minY < $1.frame.minY }) else { return }
+        let label = all.label
+        all.tap()
+        dismissed.append(["title": "contacts", "tapped": label])
+        _ = sheet.wait(for: .notRunning, timeout: 2)
+    }
+
+    // An alert's title and the names of its buttons.
+    func question(of alert: XCUIElement) -> (title: String, buttons: [(label: String, id: String)])? {
+        guard alert.exists, let snapshot = try? alert.snapshot() else { return nil }
+        let parts = descendants(of: snapshot)
+        let title = snapshot.label.isEmpty
+            ? parts.first { $0.elementType == .staticText }?.label ?? ""
+            : snapshot.label
+        var buttons: [(label: String, id: String)] = []
+        for part in parts where part.elementType == .button && !buttons.contains(where: { $0.label == part.label }) {
+            buttons.append((part.label, part.identifier))
+        }
+        return (title, buttons)
+    }
+
+    // What an error adds when a system prompt is in the way: the app's labels do not show it. As prompt_hint in src/screen.rs.
+    func promptNote() -> String {
+        guard let (title, buttons) = question(of: springboard.alerts.firstMatch) else { return "" }
+        return "; a system prompt covers the app: \"\(title)\" with the buttons \(buttons.map(\.label)). "
+            + "Send the step again with --prompt-labels deny (or allow); in a flow: \"optional_permission_labels\": \"deny\" in setup"
     }
 
     func descendants(of element: XCUIElementSnapshot) -> [XCUIElementSnapshot] {

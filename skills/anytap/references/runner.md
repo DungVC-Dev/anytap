@@ -130,7 +130,7 @@ Checked on an iPhone 15 Plus with iOS 26.6.1 (AssistiveTouch on):
   (up to 1.5 s). The PASS/FAIL line says `wait_for_idle=unsupported` when this Xcode
   has no such API and the wait stayed on.
 - **Prompts are per request.** A `do` taps no permission prompt unless it passes
-  `--prompt-labels` (`"Allow, Don’t Allow"`, or a JSON array with rules as in
+  `--prompt-labels` (`deny`, `allow`, `"Allow, Don’t Allow"`, or a JSON array with rules as in
   [simulator-usage.md](simulator-usage.md)); labels a flow declared do not carry over to later requests. Every
   prompt the runner answered is listed as `dismissed=["<title> → <button>"]`. When the prompt
   is what you are testing, tap it in its own step (`tap_label` with

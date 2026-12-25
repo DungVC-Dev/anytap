@@ -70,7 +70,8 @@ one. The Home Screen is the app `home`.
 - `tap_text`, `wait_text` (`text`: a whole line, or `text_contains`; any case): read from a picture of the screen. Only for a
   game or a canvas whose elements `labels` does not show. A tap needs an `expect`; near a floating bar use `tap_label`.
 
-On an iPhone `type_text` takes only what a US keyboard has.
+On an iPhone `type_text` takes only what a US keyboard has. A field without a caption is found by its placeholder, until it
+holds text: then by `"element_type": "TextField"` or its `id`.
 
 In a sandbox (Codex), anytap reaches no phone: request to run every `anytap` command outside it, from the first.
 
@@ -78,7 +79,7 @@ In a sandbox (Codex), anytap reaches no phone: request to run every `anytap` com
 Any step: `optional`, `timeout`, `post_delay`, `expect`. `tap_label` means a button, or the one
 list row or text of that name when no button has it, unless `element_type` says otherwise.
 
-**Setup**: `launch`, `launch_arguments`, `optional_permission_labels` (the buttons that may answer prompts).
+**Setup**: `launch`, `launch_arguments`, `optional_permission_labels` (`"allow"`, `"deny"` or a list).
 
 ## Rules
 
@@ -88,11 +89,19 @@ list row or text of that name when no button has it, unless `element_type` says 
 - After two failed reruns, stop and report. Never switch to another driver.
 - A destructive-looking step (Delete, Pay, Send, Sign Out…) among several is refused; send it alone, and only
   when the user asked for it. Change no setting the user did not name.
+- `note="'Save' is disabled"` on a PASS line: the tap went to a button that takes none.
 - `busy` means another run holds the phone. Never stop a run that is not yours.
 - `crash=file://….ips` in a FAIL line: the app under test crashed (iPhone). Read that report before a rerun.
 - `touched=no` in a FAIL line: the step sent nothing to the phone, so it is safe to send again. `touched=yes`: it did, or
   may have. Look at the screen before you repeat a Send, a Pay or a toggle. No word: that step only looks.
-- Prompt answers: declare only the one that is safe, such as "Don't Allow".
+- **System prompts** (camera, tracking, location, …) cover the app, and every step fails until one is answered. Declare the
+  answer, not the button: `"optional_permission_labels": "deny"` in a flow's `setup`, `--prompt-labels deny` for a `do`
+  (each `do` anew). anytap finds the button of any permission, on iPhone and Android, in the phone's language. `"allow"`
+  takes "while using the app" and full access: use it when what is tested needs the permission, otherwise `deny`.
+  Different answers in one flow: rules by a part of the title, then the answer for the rest, such as
+  `[{"title_contains": "camera", "tap": "allow"}, "deny"]`; a button's own label works in both places.
+  The title is compared in the phone's language: on a Vietnamese phone "camera" may match and "photo" does not, and the
+  prompt then gets the answer for the rest. A system question that is no permission is left alone: `tap_alert`.
 - Finished: `anytap stop`. Until then (or 5 idle minutes) anytap keeps the phone's screen on.
 - Relay each `file://` path as a link.
 
@@ -145,7 +154,7 @@ Touches and keys are real, as on iOS 27: taps, `double_tap`, `long_press`, `swip
   selected (`double_tap`, `long_press`) it types keys, which replace the selection.
 - `orientation` turns the phone; an app that does not turn, such as Settings, stays upright.
 - The screen is kept on while a flow runs. `launch` wakes a sleeping iPhone without a passcode; with one, unlock it first.
-- `set_picker` on a SwiftUI wheel: iOS 26 gives rows by number only, so `option` is the row's number from 0.
+- `set_picker` on a SwiftUI wheel: iOS 26 and 27 give rows by number only, so `option` is the row's number from 0.
 - iOS 26 now and then brings a restarted app up black. `launch` starts it again by itself, up to twice, and then fails
   with "came up black".
 

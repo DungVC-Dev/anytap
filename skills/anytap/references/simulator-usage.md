@@ -276,6 +276,7 @@ engine cannot do an action it fails with a message naming the one that can. Colu
 | `assert_value` | selector, `attribute` (`value`/`label`), `equals` / `not_equals` / `contains` / `matches` (regex); polls until `timeout` | ✓ | ✓ |
 | `assert_count` | selector, `count` / `min` / `max`; a box counts once; result `count` | ✓ | ✓ |
 | `press_button` | `button`: `home`; Sim also `lock`, `side`, `siri`, `apple_pay`; iPhone also `volume_up`, `volume_down`, `action`, `camera` | ✓ | ✓ |
+| `launch` | starts the app (or `app`) afresh, with `launch_arguments` | ✓ | ✓ |
 | `activate` | brings the app (or `app`) to the front without relaunching | ✓ | ✓ |
 | `orientation` (earlier `set_orientation`) | `value` (or `orientation`): `portrait`, `portrait_upside_down`, `landscape_left`, `landscape_right` | – | ✓ |
 | `set_appearance` | `light` / `dark`, mid-flow | ✓ | ✓ |
@@ -350,6 +351,9 @@ before a `screenshot`, so prompts that appear late do not need fixed sleeps or a
 retry loop. `pause`, `tap_point` and `swipe` read no tree: a prompt raised during them stays
 up until the next of those actions. Declare the prompt's label rather than tapping it by
 coordinate; its position moves while it animates in.
+
+`"deny"` or `"allow"` in place of the list answers every permission prompt, in the phone's language, and touches no
+other alert. Both words work in a list and as a rule's `tap` too: `[{"title_contains": "camera", "tap": "allow"}, "deny"]`.
 
 Bare labels answer in the order they are declared, so two prompts that share a button name
 get the same answer: notifications and tracking both have `Allow`. A rule names the button

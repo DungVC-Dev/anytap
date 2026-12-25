@@ -51,7 +51,7 @@ Everything the engine needs is in the flow; there is no per-project config.
   },
   "setup": {
     "preferences": {"isPremium": true},
-    "optional_permission_labels": ["Allow", "Don’t Allow"]
+    "optional_permission_labels": "deny"
   },
   "actions": [
     {"type": "wait", "label": "Home", "timeout": 20},

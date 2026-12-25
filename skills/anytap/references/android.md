@@ -16,10 +16,11 @@ way round, run `anytap stop` first; if `android` already failed, force-stop its 
   bars are not.
 - `back` presses Back. `edge_swipe` from the side is not the same: with three-button navigation it presses a row.
 - `press_button`: `home`, `back`, `recents`, `volume_up`, `volume_down`.
+- `press_key` also takes `home`, `end`, `page_up`, `page_down`, `forward_delete` and `f1` to `f12`.
 - `launch` starts the app afresh; `launch_arguments` are `am start` extras: `["--es", "key", "value"]`.
 - `type_text` takes any letters, except into a password field that already has text.
 - `set_switch` takes the label of the switch's row.
-- Permission buttons are matched as shown: `ALLOW` on one phone, `Allow` on another.
+- Permission buttons are matched whatever their case (`ALLOW` on one phone, `Allow` on another) and quotes.
 - `--log` keeps the app's logcat lines of the run in `app.log`.
 
 ## Touches, reads and waits
